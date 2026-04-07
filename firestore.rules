@@ -3,12 +3,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Helper function to check if the user is an administrator.
+    // Admin status is determined by the existence of a document in the /admins collection.
     function isAdmin() {
-      // In a real app, this should be a custom claim, not based on email.
-      return request.auth.token.email.lower() == 'healthboy100@gmail.com';
+      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Branch list: readable by anyone for the dropdown, writable only by admins.
+    // Branch list: Readable by anyone for the dropdown, writable only by admins.
     match /branches/{branchId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -26,9 +27,9 @@ service cloud.firestore {
       allow write: if false; 
     }
 
-    // Admin info: Not used for rules, restricted.
+    // Admin info: A user can manage their own admin document.
     match /admins/{uid} {
-      allow read, write: if false;
+      allow read, write: if request.auth.uid == uid;
     }
 
     // Reminder logs: Readable and writable by admins.
