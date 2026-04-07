@@ -1,0 +1,17 @@
+[
+    {
+      "origin": [
+        "https://hbportal.web.app",
+        "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+        "http://localhost:3000",
+        "http://localhost:9002"
+      ],
+      "method": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      "responseHeader": [
+        "Content-Type",
+        "Authorization",
+        "x-goog-resumable"
+      ],
+      "maxAgeSeconds": 3600
+    }
+]
