@@ -16,12 +16,18 @@ export const useUser = (): UseUserResult => {
   const auth = useAuth();
   const db = useFirestore();
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true);
 
+  const isAdminByEmail = useMemo(() => {
+    if (!user) return false;
+    return (user.email || '').toLowerCase() === 'healthboy100@gmail.com';
+  }, [user]);
+
+  // Only query for branches if the user is not an admin
   const branchesQuery = useMemo(() => {
-    if (!db || !user) return null;
+    if (!db || !user || isAdminByEmail) return null;
     return query(collection(db, 'branches'), where('uid', '==', user.uid));
-  }, [db, user]);
+  }, [db, user, isAdminByEmail]);
 
   const { data: branches, loading: branchLoading } = useCollection<Branch>(branchesQuery);
 
@@ -29,13 +35,13 @@ export const useUser = (): UseUserResult => {
 
   useEffect(() => {
     if (!auth) {
-      setLoading(false);
+      setAuthLoading(false);
       return;
     }
 
     const unsubscribe = auth.onAuthStateChanged((user) => {
       setUser(user);
-      setLoading(false);
+      setAuthLoading(false);
     });
 
     return () => unsubscribe();
@@ -43,15 +49,16 @@ export const useUser = (): UseUserResult => {
 
   const roles = useMemo(() => {
     if (!user) return [];
-    const email = (user.email || '').toLowerCase();
-    if (email === 'healthboy100@gmail.com') {
+    if (isAdminByEmail) {
       return ['admin'];
     }
     if (branch) {
       return ['branch'];
     }
     return [];
-  }, [user, branch]);
+  }, [user, isAdminByEmail, branch]);
+  
+  const loading = authLoading || (!isAdminByEmail && branchLoading);
 
-  return { user, roles, branch, loading: loading || branchLoading };
+  return { user, roles, branch, loading };
 };
