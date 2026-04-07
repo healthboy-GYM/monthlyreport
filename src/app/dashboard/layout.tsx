@@ -12,13 +12,12 @@ import {
   SidebarTrigger,
   SidebarInset,
 } from '@/components/ui/sidebar';
-import { Home, FileText, Users, LogOut, Settings, Building } from 'lucide-react';
+import { Home, LogOut, Building } from 'lucide-react';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
-import { Button } from '@/components/ui/button';
 import { useUser, useAuth } from '@/firebase';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { signOut } from 'firebase/auth';
 
 export default function DashboardLayout({
@@ -29,6 +28,7 @@ export default function DashboardLayout({
   const { user, roles, loading } = useUser();
   const auth = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   React.useEffect(() => {
     if (!loading && !roles.includes('admin')) {
@@ -63,7 +63,7 @@ export default function DashboardLayout({
           <SidebarContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive>
+                <SidebarMenuButton asChild isActive={pathname === '/dashboard'}>
                   <Link href="/dashboard">
                     <Home />
                     대시보드
@@ -71,18 +71,10 @@ export default function DashboardLayout({
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild>
+                <SidebarMenuButton asChild isActive={pathname === '/dashboard/branches'}>
                   <Link href="/dashboard/branches">
                     <Building />
                     지점 관리
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-               <SidebarMenuItem>
-                <SidebarMenuButton asChild>
-                  <Link href="#">
-                    <Settings />
-                    설정
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

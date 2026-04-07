@@ -1,9 +1,10 @@
 'use client';
 import React from 'react';
+import Link from 'next/link';
 import { StatCards } from '@/components/dashboard/StatCards';
 import { SubmissionsTable } from '@/components/dashboard/SubmissionsTable';
 import { Button } from '@/components/ui/button';
-import { Download, Search, Filter, MailQuestion, Loader2 } from 'lucide-react';
+import { Download, Search, Filter, MailQuestion, Loader2, ExternalLink } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -95,7 +96,7 @@ export default function DashboardPage() {
 
     return allSubmissions.filter(sub => 
         sub.branchName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        sub.region?.toLowerCase().includes(searchTerm.toLowerCase())
+        (sub.region && sub.region.toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
   }, [branches, submissions, currentMonth, searchTerm]);
@@ -189,14 +190,22 @@ export default function DashboardPage() {
             <TabsTrigger value="monthly">월별 현황</TabsTrigger>
             <TabsTrigger value="annual">연간 현황</TabsTrigger>
           </TabsList>
-          <Button onClick={() => setShowStartMonthDialog(true)} disabled={isStartingMonth}>
-            {isStartingMonth ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <MailQuestion className="mr-2 h-4 w-4"/>
-            )}
-            {isStartingMonth ? '처리 중...' : '이번달 제출 시작'}
-          </Button>
+           <div className="flex items-center gap-2">
+            <Button asChild variant="outline">
+                <Link href="/submit" target="_blank">
+                    제출 페이지 바로가기
+                    <ExternalLink className="ml-2 h-4 w-4" />
+                </Link>
+            </Button>
+            <Button onClick={() => setShowStartMonthDialog(true)} disabled={isStartingMonth}>
+              {isStartingMonth ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <MailQuestion className="mr-2 h-4 w-4"/>
+              )}
+              {isStartingMonth ? '처리 중...' : '이번달 제출 시작'}
+            </Button>
+          </div>
         </div>
         <TabsContent value="monthly" className="space-y-4">
           <StatCards 
