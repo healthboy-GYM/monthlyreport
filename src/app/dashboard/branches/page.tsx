@@ -7,6 +7,7 @@ import { BranchesTable } from '@/components/dashboard/BranchesTable';
 import { AddBranchDialog } from '@/components/dashboard/AddBranchDialog';
 import { Input } from '@/components/ui/input';
 import { Search } from 'lucide-react';
+import { BulkBranchDialog } from '@/components/dashboard/BulkBranchDialog';
 
 export default function BranchesPage() {
   const db = useFirestore();
@@ -21,7 +22,7 @@ export default function BranchesPage() {
 
     return branches.filter(branch => 
       branch.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      branch.region.toLowerCase().includes(searchTerm.toLowerCase())
+      (branch.region && branch.region.toLowerCase().includes(searchTerm.toLowerCase()))
     );
   }, [branches, searchTerm]);
 
@@ -34,7 +35,10 @@ export default function BranchesPage() {
             전체 지점 목록을 확인하고 관리합니다.
           </p>
         </div>
-        <AddBranchDialog />
+        <div className="flex items-center gap-2">
+          <BulkBranchDialog />
+          <AddBranchDialog />
+        </div>
       </div>
       
       <div className="relative flex-1 md:grow-0">
