@@ -9,7 +9,7 @@ service cloud.firestore {
     
     function isAdmin() {
       // In a real app, this should be a custom claim, not based on email.
-      return request.auth.token.email == 'healthboy100@gmail.com';
+      return request.auth.token.email.lower() == 'healthboy100@gmail.com';
     }
 
     match /branches/{branchId} {
