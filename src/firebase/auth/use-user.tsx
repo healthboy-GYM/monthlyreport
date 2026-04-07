@@ -65,12 +65,24 @@ export const useUser = (): UseUserResult => {
 
   // 5. Determine the final loading state.
   const loading = useMemo(() => {
-    if (authLoading) return true; // Waiting for auth to initialize
-    if (user && adminLoading) return true; // User is present, but we are still checking if they are an admin
-    // For non-admins, we could also check branchLoading, but for this app's logic,
-    // if a logged-in user is not an admin, they are redirected anyway.
-    return false; // Auth is done, and admin check is done.
-  }, [authLoading, user, adminLoading]);
+    // 1. Still waiting for Firebase Auth to initialize.
+    if (authLoading) return true;
+
+    // 2. Auth is done, but there's no user logged in. Not loading.
+    if (!user) return false;
+
+    // 3. User is logged in, wait for the admin check to finish.
+    if (adminLoading) return true;
+
+    // 4. Admin check is done. If they are an admin, we're finished loading.
+    if (isAdmin) return false;
+    
+    // 5. If not an admin, we must wait for the branch role check.
+    if (branchLoading) return true;
+    
+    // 6. All role checks are done.
+    return false;
+  }, [authLoading, user, adminLoading, isAdmin, branchLoading]);
   
   return { user, roles, branch, loading };
 };
