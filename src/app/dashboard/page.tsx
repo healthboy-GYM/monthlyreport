@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
-import { collection, query, where, collectionGroup, orderBy } from 'firebase/firestore';
+import { collection, query, orderBy } from 'firebase/firestore';
 import { Branch, Submission } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,6 +23,7 @@ export default function DashboardPage() {
   const db = useFirestore();
   const months = getMonthsForSelector();
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
+  const [searchTerm, setSearchTerm] = React.useState('');
 
   const branchesQuery = db ? query(collection(db, 'branches'), orderBy('name', 'asc')) : null;
   const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
@@ -52,19 +53,20 @@ export default function DashboardPage() {
     }
   }, [branches, submissions]);
   
-  const submissionsWithBranchNames = React.useMemo(() => {
+  const filteredSubmissions = React.useMemo(() => {
     if (!branches) return [];
     
     const submissionMap = new Map(submissions?.map(s => [s.id, s]));
     
-    return branches.map(branch => {
+    const allSubmissions = branches.map(branch => {
       const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
-        return { ...existingSubmission, branchName: branch.name };
+        return { ...existingSubmission, branchName: branch.name, region: branch.region };
       }
       return {
         id: branch.id,
         branchName: branch.name,
+        region: branch.region,
         status: '미제출',
         submittedAt: null,
         updatedAt: '',
@@ -73,7 +75,15 @@ export default function DashboardPage() {
       } as Submission;
     });
 
-  }, [branches, submissions, currentMonth]);
+    if (!searchTerm) {
+        return allSubmissions;
+    }
+
+    return allSubmissions.filter(sub => 
+        sub.branchName.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+
+  }, [branches, submissions, currentMonth, searchTerm]);
 
   const isLoading = branchesLoading || submissionsLoading;
 
@@ -107,7 +117,13 @@ export default function DashboardPage() {
               </Select>
               <div className="relative flex-1 md:grow-0">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input type="search" placeholder="지점명 검색..." className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]" />
+                  <Input 
+                    type="search" 
+                    placeholder="지점명 검색..." 
+                    className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
               </div>
               <Button variant="outline" className="shrink-0">
                 <Filter className="mr-2 h-4 w-4" />
@@ -121,7 +137,7 @@ export default function DashboardPage() {
               </Button>
           </div>
         </div>
-        {isLoading ? <p>제출 현황을 불러오는 중입니다...</p> : <SubmissionsTable submissions={submissionsWithBranchNames} />}
+        {isLoading ? <p>제출 현황을 불러오는 중입니다...</p> : <SubmissionsTable submissions={filteredSubmissions} />}
       </TabsContent>
       <TabsContent value="annual" className="space-y-4">
           <Card>

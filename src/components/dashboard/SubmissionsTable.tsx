@@ -71,6 +71,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           <TableHeader>
             <TableRow>
               <TableHead className="w-[120px]">지점명</TableHead>
+              <TableHead className="w-[80px]">지역</TableHead>
               {fileTypes.map((type) => (
                 <TableHead key={type} className="hidden lg:table-cell text-center">{type}</TableHead>
               ))}
@@ -85,6 +86,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <>
                   <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
                       <TableCell className="font-medium">{sub.branchName}</TableCell>
+                      <TableCell>{sub.region}</TableCell>
                       {fileTypes.map((type) => (
                         <TableCell key={type} className="hidden lg:table-cell text-center">
                           {fileStatusIcon(sub.files?.[type]?.uploaded ?? false)}
@@ -121,7 +123,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                     </TableRow>
                   <CollapsibleContent asChild>
                     <TableRow>
-                      <TableCell colSpan={8} className="p-0">
+                      <TableCell colSpan={10} className="p-0">
                           <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
                             <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
                             {sub.status === '미제출' ? (

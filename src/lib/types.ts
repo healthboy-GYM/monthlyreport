@@ -21,10 +21,12 @@ export type SubmissionStatus = "완료" | "부분제출" | "미제출";
 export interface Submission {
   id: string; // Document ID is branchId
   branchName: string;
+  region?: string; // region from Branch
   status: SubmissionStatus;
   submittedAt: Timestamp | string | null;
   updatedAt: Timestamp | string;
   files: SubmissionFiles;
+  month?: string;
 }
 
 export interface Branch {
