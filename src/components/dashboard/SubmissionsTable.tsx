@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useState } from 'react';
@@ -143,12 +144,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             </TableHeader>
             <TableBody>
               {submissions.map((sub) => (
-                <Collapsible asChild key={sub.id} open={openRow === sub.id} onOpenChange={() => toggleRow(sub.id)}>
-                  <>
-                    <TableRow className="cursor-pointer hover:bg-muted/50" data-state={openRow === sub.id ? 'open' : 'closed'}>
-                      <CollapsibleTrigger asChild>
+                <React.Fragment key={sub.id}>
+                    <TableRow className="cursor-pointer hover:bg-muted/50" data-state={openRow === sub.id ? 'open' : 'closed'} onClick={() => toggleRow(sub.id)}>
                         <TableCell className="font-medium">{sub.branchName}</TableCell>
-                      </CollapsibleTrigger>
                       <TableCell className="hidden sm:table-cell">{sub.region}</TableCell>
                       <TableCell className="text-center">
                         <Badge variant="outline" className={statusStyles[sub.status]}>
@@ -190,7 +188,8 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                     </TableRow>
                     <TableRow>
                       <TableCell colSpan={6} className="p-0 border-none">
-                        <CollapsibleContent>
+                        <Collapsible open={openRow === sub.id}>
+                          <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
                                 <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
                                 {sub.status === '미제출' ? (
@@ -233,11 +232,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 </div>
                                 )}
                               </div>
-                        </CollapsibleContent>
+                          </CollapsibleContent>
+                        </Collapsible>
                       </TableCell>
                     </TableRow>
-                  </>
-              </Collapsible>
+                  </React.Fragment>
               ))}
             </TableBody>
           </Table>
