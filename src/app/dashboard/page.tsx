@@ -17,7 +17,7 @@ import { useFirestore, useCollection } from '@/firebase';
 import { collection, query, where, collectionGroup, orderBy } from 'firebase/firestore';
 import { Branch, Submission } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function DashboardPage() {
   const db = useFirestore();
