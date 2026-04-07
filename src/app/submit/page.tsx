@@ -71,6 +71,8 @@ export default function SubmitPage() {
         uploaded: true,
         filename: file.name,
         storageUrl: downloadURL,
+        driveFileId: null,
+        driveUrl: null,
         uploadedAt: new Date().toISOString(),
       };
       const updatedFiles = { ...files, [fileType]: newFileEntry };
@@ -88,7 +90,7 @@ export default function SubmitPage() {
       toast({ title: `${fileType} 업로드 성공!`, description: file.name });
     } catch (error) {
       console.error("File upload error:", error);
-      toast({ variant: 'destructive', title: '업로드 실패', description: '파일 업로드 중 오류가 발생했습니다.' });
+      toast({ variant: 'destructive', title: '업로드 실패', description: '파일 업로드 중 오류가 발생했습니다. Firebase 설정을 확인해주세요.' });
     }
   };
 

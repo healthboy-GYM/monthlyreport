@@ -2,11 +2,9 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // Files can be uploaded by anyone (for the no-login submission page)
-    // but can only be read by authenticated admins.
     match /submissions/{allPaths=**} {
       allow write: if true;
-      allow read: if request.auth != null && request.auth.token.email.lower() == 'healthboy100@gmail.com';
+      allow read: if request.auth != null;
     }
   }
 }

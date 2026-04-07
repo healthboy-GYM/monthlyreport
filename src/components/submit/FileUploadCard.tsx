@@ -14,7 +14,7 @@ interface FileUploadCardProps {
   description: string;
   fileNumber: number;
   fileData?: FileEntry;
-  onFileUpload: (file: File) => void;
+  onFileUpload: (file: File) => Promise<void>;
 }
 
 const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
@@ -27,8 +27,11 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
   const handleFileSelect = async (file: File | null) => {
     if (file) {
       setIsUploading(true);
-      await onFileUpload(file);
-      setIsUploading(false);
+      try {
+        await onFileUpload(file);
+      } finally {
+        setIsUploading(false);
+      }
     }
   };
 
