@@ -1,3 +1,4 @@
+'use client';
 import React from 'react';
 import {
   SidebarProvider,
@@ -16,12 +17,40 @@ import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
 import { Button } from '@/components/ui/button';
+import { useUser, useAuth } from '@/firebase';
+import { useRouter } from 'next/navigation';
+import { signOut } from 'firebase/auth';
 
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const { user, roles, loading } = useUser();
+  const auth = useAuth();
+  const router = useRouter();
+
+  React.useEffect(() => {
+    if (!loading && (!user || !roles.includes('admin'))) {
+      router.push('/');
+    }
+  }, [user, roles, loading, router]);
+
+  const handleLogout = async () => {
+    if (auth) {
+      await signOut(auth);
+      router.push('/');
+    }
+  };
+
+  if (loading || !user) {
+     return (
+      <div className="flex h-screen items-center justify-center">
+        <p>Loading...</p>
+      </div>
+    );
+  }
+
   return (
     <SidebarProvider>
       <div className="flex min-h-screen bg-background">
@@ -70,11 +99,9 @@ export default function DashboardLayout({
           <SidebarFooter>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild>
-                  <Link href="/">
-                    <LogOut />
-                    로그아웃
-                  </Link>
+                <SidebarMenuButton onClick={handleLogout}>
+                  <LogOut />
+                  로그아웃
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -87,8 +114,9 @@ export default function DashboardLayout({
               <h1 className="text-xl font-semibold">관리자 대시보드</h1>
             </div>
             <UserNav
-              name="본사 관리자"
-              email="healthboy100@gmail.com"
+              name={user.displayName || "본사 관리자"}
+              email={user.email || ""}
+              imageUrl={user.photoURL || undefined}
             />
           </header>
           <main className="flex-1 p-4 md:p-6 lg:p-8">

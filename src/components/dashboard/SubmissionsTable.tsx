@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -49,6 +49,17 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const toggleRow = (id: string) => {
     setOpenRow(openRow === id ? null : id);
   };
+  
+  const getUpdatedAt = (sub: Submission) => {
+    if (sub.status === '미제출') return 'N/A';
+    if (sub.updatedAt && typeof (sub.updatedAt as any).toDate === 'function') {
+        return format((sub.updatedAt as any).toDate(), 'PP p', { locale: ko });
+    }
+    if (typeof sub.updatedAt === 'string') {
+        return format(parseISO(sub.updatedAt), 'PP p', { locale: ko });
+    }
+    return 'N/A';
+  }
 
   return (
     <Card>
@@ -69,11 +80,10 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             {submissions.map((sub) => (
               <Collapsible asChild key={sub.id} open={openRow === sub.id} onOpenChange={() => toggleRow(sub.id)}>
                 <>
-                  <CollapsibleTrigger asChild>
-                    <TableRow className="cursor-pointer hover:bg-muted/50">
+                  <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
                       <TableCell className="font-medium">{sub.branchName}</TableCell>
                       <TableCell className="hidden md:table-cell">
-                        {format(parseISO(sub.updatedAt), 'PP p', { locale: ko })}
+                        {getUpdatedAt(sub)}
                       </TableCell>
                       {fileTypes.map((type) => (
                         <TableCell key={type} className="hidden lg:table-cell text-center">
@@ -82,13 +92,14 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       ))}
                       <TableCell className="text-center">
                         <Badge variant="outline" className={statusStyles[sub.status]}>
+                          {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
                           {sub.status}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon">
+                            <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -97,7 +108,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                               <FileDown className="mr-2 h-4 w-4" />
                               <span>파일 다운로드</span>
                             </DropdownMenuItem>
-                            <DropdownMenuItem>
+                            <DropdownMenuItem disabled={sub.status === '완료'}>
                               <Send className="mr-2 h-4 w-4" />
                               <span>리마인드 발송</span>
                             </DropdownMenuItem>
@@ -105,12 +116,14 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                         </DropdownMenu>
                       </TableCell>
                     </TableRow>
-                  </CollapsibleTrigger>
                   <CollapsibleContent asChild>
                     <TableRow>
                       <TableCell colSpan={8} className="p-0">
                           <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
                             <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
+                            {sub.status === '미제출' ? (
+                                <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
+                            ) : (
                             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                               {fileTypes.map((type) => {
                                 const file = sub.files[type];
@@ -135,6 +148,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 )
                               })}
                             </div>
+                            )}
                           </div>
                       </TableCell>
                     </TableRow>

@@ -17,9 +17,10 @@ interface UserNavProps {
   name: string
   email: string
   imageUrl?: string
+  onLogout?: () => void
 }
 
-export function UserNav({ name, email, imageUrl }: UserNavProps) {
+export function UserNav({ name, email, imageUrl, onLogout }: UserNavProps) {
   const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2);
 
   return (
@@ -51,8 +52,8 @@ export function UserNav({ name, email, imageUrl }: UserNavProps) {
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-           <Link href="/">로그아웃</Link>
+        <DropdownMenuItem onClick={onLogout}>
+           로그아웃
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

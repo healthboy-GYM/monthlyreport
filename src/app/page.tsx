@@ -5,9 +5,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import Logo from '@/components/Logo';
+import { useAuth, useUser } from '@/firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { useToast } from '@/hooks/use-toast';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,26 +18,57 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const auth = useAuth();
+  const { user, roles } = useUser();
+  const { toast } = useToast();
 
-  const handleLogin = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (user) {
+      if (roles.includes('admin')) {
+        router.push('/dashboard');
+      } else if (roles.includes('branch')) {
+        router.push('/submit');
+      }
+    }
+  }, [user, roles, router]);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!auth) return;
+
     setIsLoading(true);
     setError('');
 
-    // Mock authentication logic
-    setTimeout(() => {
-      if (email === 'healthboy100@gmail.com' || email === 'healthboy2023@gmail.com') {
-        // Admin user
-        router.push('/dashboard');
-      } else if (email.includes('@healthboy.com')) {
-        // Branch user
-        router.push('/submit');
-      } else {
-        setError('이메일 또는 비밀번호가 올바르지 않습니다.');
-        setIsLoading(false);
-      }
-    }, 1000);
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const loggedInUser = userCredential.user;
+
+      // The useEffect will handle redirection.
+      toast({
+        title: "로그인 성공",
+        description: `${loggedInUser.email}님, 환영합니다.`
+      })
+
+    } catch (error: any) {
+      setError('이메일 또는 비밀번호가 올바르지 않습니다.');
+      console.error(error);
+      toast({
+        variant: 'destructive',
+        title: '로그인 실패',
+        description: '이메일 또는 비밀번호를 확인해주세요.',
+      });
+      setIsLoading(false);
+    }
   };
+
+  if (user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 dark:bg-gray-900 p-4">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+        <p className="mt-4 text-muted-foreground">로그인 정보 확인 중...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 dark:bg-gray-900 p-4">
@@ -70,10 +104,11 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="h-12 rounded-md"
+                  placeholder="비밀번호"
                 />
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" className="w-full h-12 text-base font-bold rounded-md" disabled={isLoading}>
+              <Button type="submit" className="w-full h-12 text-base font-bold rounded-md" disabled={isLoading || !auth}>
                 {isLoading ? <Loader2 className="animate-spin" /> : '로그인'}
               </Button>
             </form>

@@ -18,6 +18,7 @@ function createMockBranches(): Branch[] {
     const name = branchNames[i];
     branches.push({
       id: `branch-${i + 1}`,
+      uid: `mock-uid-${i+1}`,
       name,
       email: `${name.replace('점','').toLowerCase()}@healthboy.com`,
       phone: `010-1234-${String(5678 + i).padStart(4, '0')}`,
@@ -80,6 +81,8 @@ export function createMockSubmissions(month: string, branches: Branch[]): Submis
       submittedAt: status === "완료" ? new Date().toISOString() : null,
       updatedAt: new Date().toISOString(),
       files,
+      month: month,
+      userId: branch.uid,
     });
   });
 

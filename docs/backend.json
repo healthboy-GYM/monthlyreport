@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "Branch": {
+      "title": "Branch",
+      "description": "A gym branch.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "The UID of the user account for this branch."
+        },
+        "name": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "phone": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["branch", "admin"]
+        },
+        "aliases": {
+            "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "A monthly report submission from a branch.",
+      "type": "object",
+      "properties": {
+        "branchId": {
+          "type": "string"
+        },
+        "branchName": {
+            "type": "string"
+        },
+        "userId": {
+            "type": "string"
+        },
+        "month": {
+            "type": "string",
+            "description": "The month of the report in YYYY-MM format."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["완료", "부분제출", "미제출"]
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "files": {
+          "type": "object",
+          "description": "Map of file types to file entries.",
+           "additionalProperties": {
+            "$ref": "#/backend/entities/FileEntry"
+          }
+        }
+      },
+      "required": ["branchId", "branchName", "userId", "month", "status", "updatedAt", "files"]
+    },
+    "FileEntry": {
+        "title": "File Entry",
+        "description": "Details of an uploaded file.",
+        "type": "object",
+        "properties": {
+            "uploaded": {"type": "boolean"},
+            "filename": {"type": "string"},
+            "url": {"type": "string", "format": "uri"},
+            "uploadedAt": {"type": "string", "format": "date-time"}
+        },
+        "required": ["uploaded"]
+    }
+  },
+  "auth": {
+    "providers": ["email_password"]
+  },
+  "firestore": {
+    "/branches/{branchId}": {
+      "schema": {
+        "$ref": "#/backend/entities/Branch"
+      },
+      "description": "Stores information about each gym branch."
+    },
+    "/submissions/{submissionId}": {
+      "schema": {
+        "$ref": "#/backend/entities/Submission"
+      },
+      "description": "Stores all report submissions from branches."
+    }
+  }
+}

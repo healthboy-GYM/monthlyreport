@@ -1,0 +1,28 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      // In a real app, this should be a custom claim, not based on email.
+      return request.auth.token.email == 'healthboy100@gmail.com' || request.auth.token.email == 'healthboy2023@gmail.com';
+    }
+
+    match /branches/{branchId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow read: if isAdmin() || isOwner(resource.data.userId);
+      allow create: if request.auth != null && isOwner(request.resource.data.userId);
+      allow update: if isAdmin() || isOwner(resource.data.userId);
+      allow delete: if isAdmin();
+    }
+  }
+}
