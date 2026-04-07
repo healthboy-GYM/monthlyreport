@@ -44,7 +44,7 @@ export const useUser = (): UseUserResult => {
   const roles = useMemo(() => {
     if (!user) return [];
     const email = user.email || '';
-    if (email === 'healthboy100@gmail.com' || email === 'healthboy2023@gmail.com') {
+    if (email === 'healthboy100@gmail.com') {
       return ['admin'];
     }
     if (branch) {
