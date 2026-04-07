@@ -5,6 +5,7 @@ import { initializeFirebase } from './index';
 
 export const uploadFile = async (file: File, path: string): Promise<string> => {
     const { app } = initializeFirebase();
+    if (!app) throw new Error("Firebase not initialized");
     const storage = getStorage(app);
     const storageRef = ref(storage, path);
     

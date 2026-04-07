@@ -2,9 +2,8 @@
 import React from 'react';
 import { StatCards } from '@/components/dashboard/StatCards';
 import { SubmissionsTable } from '@/components/dashboard/SubmissionsTable';
-import { AddBranchDialog } from '@/components/dashboard/AddBranchDialog';
 import { Button } from '@/components/ui/button';
-import { Download, PlusCircle, Search, Filter } from 'lucide-react';
+import { Download, Search, Filter, MailQuestion } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -15,44 +14,38 @@ import {
 } from "@/components/ui/select"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
-import { collection, query, where } from 'firebase/firestore';
+import { collection, query, where, collectionGroup, orderBy } from 'firebase/firestore';
 import { Branch, Submission } from '@/lib/types';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 
 export default function DashboardPage() {
   const db = useFirestore();
   const months = getMonthsForSelector();
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
 
-  const branchesQuery = db ? collection(db, 'branches') : null;
+  const branchesQuery = db ? query(collection(db, 'branches'), orderBy('name', 'asc')) : null;
   const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
 
-  const submissionsQuery = db ? query(collection(db, 'submissions'), where('month', '==', currentMonth)) : null;
+  const submissionsQuery = db ? query(collection(db, 'submissions', currentMonth, 'data')) : null;
   const { data: submissions, loading: submissionsLoading } = useCollection<Submission>(submissionsQuery);
 
   const { totalBranches, completed, partial, pending } = React.useMemo(() => {
-    if (!branches || !submissions) {
+    if (!branches) {
       return { totalBranches: 0, completed: 0, partial: 0, pending: 0 };
     }
-
-    const submissionMap = new Map(submissions.map(s => [s.branchId, s]));
-    
-    let completedCount = 0;
-    let partialCount = 0;
-
-    for (const branch of branches) {
-      const submission = submissionMap.get(branch.id);
-      if (submission) {
-        if (submission.status === '완료') {
-          completedCount++;
-        } else if (submission.status === '부분제출') {
-          partialCount++;
-        }
-      }
+    const total = branches.length;
+    if (!submissions) {
+        return { totalBranches: total, completed: 0, partial: 0, pending: total };
     }
-    const pendingCount = branches.length - completedCount - partialCount;
+
+    const completedCount = submissions.filter(s => s.status === '완료').length;
+    const partialCount = submissions.filter(s => s.status === '부분제출').length;
+    const submittedIds = new Set(submissions.map(s => s.id));
+    const pendingCount = branches.filter(b => !submittedIds.has(b.id)).length;
 
     return {
-      totalBranches: branches.length,
+      totalBranches: total,
       completed: completedCount,
       partial: partialCount,
       pending: pendingCount,
@@ -60,72 +53,86 @@ export default function DashboardPage() {
   }, [branches, submissions]);
   
   const submissionsWithBranchNames = React.useMemo(() => {
-    if (!branches || !submissions) return [];
+    if (!branches) return [];
     
-    const branchMap = new Map(branches.map(b => [b.id, b.name]));
+    const submissionMap = new Map(submissions?.map(s => [s.id, s]));
     
-    // Create submissions for all branches, even if they haven't submitted anything
     return branches.map(branch => {
-      const existingSubmission = submissions.find(s => s.branchId === branch.id);
+      const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
-        return existingSubmission;
+        return { ...existingSubmission, branchName: branch.name };
       }
       return {
-        id: `sub-${branch.id}-${currentMonth}`,
-        branchId: branch.id,
+        id: branch.id,
         branchName: branch.name,
         status: '미제출',
         submittedAt: null,
-        updatedAt: new Date().toISOString(),
+        updatedAt: '',
         files: {},
         month: currentMonth,
-        userId: ''
-      };
+      } as Submission;
     });
 
   }, [branches, submissions, currentMonth]);
 
-
   const isLoading = branchesLoading || submissionsLoading;
 
   return (
-    <div className="space-y-6">
-      <StatCards 
-        total={totalBranches}
-        completed={completed}
-        partial={partial}
-        pending={pending}
-      />
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-1 items-center gap-2">
-            <Select value={currentMonth} onValueChange={setCurrentMonth}>
-              <SelectTrigger className="w-full md:w-[180px]">
-                <SelectValue placeholder="월 선택" />
-              </SelectTrigger>
-              <SelectContent>
-                {months.map(month => (
-                  <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="relative flex-1 md:grow-0">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input type="search" placeholder="지점명 검색..." className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]" />
-            </div>
-            <Button variant="outline" className="shrink-0">
-              <Filter className="mr-2 h-4 w-4" />
-              필터
-            </Button>
-        </div>
-        <div className="flex items-center gap-2">
-            <AddBranchDialog />
-            <Button variant="outline">
-              <Download className="mr-2 h-4 w-4"/>
-              전체 다운로드
-            </Button>
-        </div>
+    <Tabs defaultValue="monthly" className="space-y-4">
+      <div className="flex items-center justify-between">
+        <TabsList>
+          <TabsTrigger value="monthly">월별 현황</TabsTrigger>
+          <TabsTrigger value="annual">연간 현황</TabsTrigger>
+        </TabsList>
+        <Button><MailQuestion className="mr-2 h-4 w-4"/>이번달 제출 시작</Button>
       </div>
-      {isLoading ? <p>Loading submissions...</p> : <SubmissionsTable submissions={submissionsWithBranchNames} />}
+      <TabsContent value="monthly" className="space-y-4">
+        <StatCards 
+          total={totalBranches}
+          completed={completed}
+          partial={partial}
+          pending={pending}
+        />
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-1 items-center gap-2">
+              <Select value={currentMonth} onValueChange={setCurrentMonth}>
+                <SelectTrigger className="w-full md:w-[180px]">
+                  <SelectValue placeholder="월 선택" />
+                </SelectTrigger>
+                <SelectContent>
+                  {months.map(month => (
+                    <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <div className="relative flex-1 md:grow-0">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input type="search" placeholder="지점명 검색..." className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]" />
+              </div>
+              <Button variant="outline" className="shrink-0">
+                <Filter className="mr-2 h-4 w-4" />
+                필터
+              </Button>
+          </div>
+          <div className="flex items-center gap-2">
+              <Button variant="outline">
+                <Download className="mr-2 h-4 w-4"/>
+                전체 다운로드
+              </Button>
+          </div>
+        </div>
+        {isLoading ? <p>제출 현황을 불러오는 중입니다...</p> : <SubmissionsTable submissions={submissionsWithBranchNames} />}
+      </TabsContent>
+      <TabsContent value="annual" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>연간 현황</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p>연간 현황 히트맵이 여기에 표시됩니다.</p>
+            </CardContent>
+          </Card>
+      </TabsContent>
     </div>
   );
 }

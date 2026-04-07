@@ -2,68 +2,84 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
-import { fileTypes, FileType, FileEntry, Submission } from '@/lib/types';
+import { fileTypes, FileType, FileEntry, Submission, Branch } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { PartyPopper, Loader2 } from 'lucide-react';
+import { PartyPopper, Loader2, Building } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useUser, useFirestore, useCollection } from '@/firebase';
+import { useFirestore, useCollection } from '@/firebase';
 import { uploadFile } from '@/firebase/storage';
-import { collection, doc, setDoc, serverTimestamp, query, where, getDocs, addDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, serverTimestamp, getDoc, query, orderBy } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { getMonthsForSelector } from '@/lib/mock-data';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type FilesState = { [K in FileType]?: FileEntry };
 
 export default function SubmitPage() {
-  const { user, branch } = useUser();
   const db = useFirestore();
   const { toast } = useToast();
-  
+
+  const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
   const [files, setFiles] = useState<FilesState>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [existingSubmission, setExistingSubmission] = useState<Submission | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
   const month = useMemo(() => getMonthsForSelector()[0].value, []);
+  
+  const branchesQuery = useMemo(() => {
+    if (!db) return null;
+    return query(collection(db, 'branches'), orderBy('name', 'asc'));
+  }, [db]);
+  const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
 
   useEffect(() => {
-    if (!db || !branch) return;
-    const findExistingSubmission = async () => {
-      const q = query(collection(db, 'submissions'), where('branchId', '==', branch.id), where('month', '==', month));
-      const querySnapshot = await getDocs(q);
-      if (!querySnapshot.empty) {
-        const submissionDoc = querySnapshot.docs[0];
-        const submissionData = { id: submissionDoc.id, ...submissionDoc.data() } as Submission;
-        setExistingSubmission(submissionData);
-        setFiles(submissionData.files);
-      }
-    };
-    findExistingSubmission();
-  }, [db, branch, month]);
+    if (selectedBranch) {
+      const fetchExistingSubmission = async () => {
+        if (!db) return;
+        setIsLoading(true);
+        const subDocRef = doc(db, 'submissions', month, 'data', selectedBranch.id);
+        const docSnap = await getDoc(subDocRef);
+        if (docSnap.exists()) {
+          const submissionData = docSnap.data() as Omit<Submission, 'id'>;
+          setFiles(submissionData.files);
+        } else {
+          setFiles({});
+        }
+        setIsLoading(false);
+      };
+      fetchExistingSubmission();
+    }
+  }, [selectedBranch, db, month]);
 
-  const completedFilesCount = useMemo(() => {
-    return Object.values(files).filter((file) => file?.uploaded).length;
-  }, [files]);
-
-  const allFilesUploaded = useMemo(() => {
-    return completedFilesCount === fileTypes.length;
-  }, [completedFilesCount]);
+  const completedFilesCount = useMemo(() => Object.values(files).filter(f => f?.uploaded).length, [files]);
+  const allFilesUploaded = useMemo(() => completedFilesCount === fileTypes.length, [completedFilesCount]);
 
   const handleFileUpload = async (fileType: FileType, file: File) => {
-    if (!user || !branch) return;
+    if (!selectedBranch) return;
     
-    const submissionId = existingSubmission?.id || doc(collection(db!, 'submissions')).id;
-    const filePath = `submissions/${submissionId}/${fileType}-${file.name}`;
+    const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${file.name}`;
     
     try {
       const downloadURL = await uploadFile(file, filePath);
       const newFileEntry: FileEntry = {
         uploaded: true,
         filename: file.name,
-        url: downloadURL,
+        storageUrl: downloadURL,
         uploadedAt: new Date().toISOString(),
       };
-      setFiles((prev) => ({ ...prev, [fileType]: newFileEntry }));
+      const updatedFiles = { ...files, [fileType]: newFileEntry };
+      setFiles(updatedFiles);
+
+      // Instantly save file progress to Firestore
+      const subDocRef = doc(db!, 'submissions', month, 'data', selectedBranch.id);
+      await setDoc(subDocRef, { 
+          branchName: selectedBranch.name,
+          files: updatedFiles, 
+          status: allFilesUploaded ? '완료' : '부분제출',
+          updatedAt: serverTimestamp(),
+      }, { merge: true });
+
       toast({ title: `${fileType} 업로드 성공!`, description: file.name });
     } catch (error) {
       console.error("File upload error:", error);
@@ -72,27 +88,16 @@ export default function SubmitPage() {
   };
 
   const handleFinalSubmit = async () => {
-    if (!db || !user || !branch) return;
+    if (!db || !selectedBranch || completedFilesCount === 0) return;
 
     setIsSubmitting(true);
-    
-    const submissionData: Omit<Submission, 'id'> = {
-      branchId: branch.id,
-      branchName: branch.name,
-      userId: user.uid,
-      month: month,
-      status: allFilesUploaded ? '완료' : '부분제출',
-      files: files,
-      submittedAt: new Date().toISOString(),
-      updatedAt: serverTimestamp() as any, // Will be converted by Firestore
-    };
+    const subDocRef = doc(db, 'submissions', month, 'data', selectedBranch.id);
     
     try {
-      if (existingSubmission) {
-        await setDoc(doc(db, 'submissions', existingSubmission.id), submissionData, { merge: true });
-      } else {
-        await addDoc(collection(db, 'submissions'), submissionData);
-      }
+      await setDoc(subDocRef, {
+        submittedAt: serverTimestamp(),
+        status: allFilesUploaded ? '완료' : '부분제출',
+      }, { merge: true });
       
       setTimeout(() => {
         setIsSubmitting(false);
@@ -108,65 +113,102 @@ export default function SubmitPage() {
 
   if (isSubmitted) {
     return (
-        <div className="flex items-center justify-center h-[60vh]">
-            <Card className="w-full max-w-lg text-center shadow-lg">
-                <CardHeader>
-                    <div className="mx-auto bg-green-100 dark:bg-green-900 rounded-full p-4 w-fit">
-                        <PartyPopper className="h-12 w-12 text-success" />
-                    </div>
-                    <CardTitle className="mt-4 text-2xl">제출 완료!</CardTitle>
-                    <CardDescription>{month} 보고서가 성공적으로 제출되었습니다.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <p className="text-sm text-muted-foreground mb-4">
-                        수고하셨습니다. 제출 내역은 대시보드에서 확인 가능하며, 수정이 필요한 경우 재업로드 후 다시 제출해주세요.
-                    </p>
-                    <Button onClick={() => window.location.reload()}>새로 제출하기</Button>
-                </CardContent>
-            </Card>
-        </div>
+      <div className="flex items-center justify-center h-[60vh]">
+        <Card className="w-full max-w-lg text-center shadow-lg">
+          <CardHeader>
+            <div className="mx-auto bg-green-100 dark:bg-green-900 rounded-full p-4 w-fit">
+              <PartyPopper className="h-12 w-12 text-success" />
+            </div>
+            <CardTitle className="mt-4 text-2xl">제출 완료!</CardTitle>
+            <CardDescription>{selectedBranch?.name} {month} 보고서가 성공적으로 제출되었습니다.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground mb-4">수고하셨습니다. 수정을 원하시면 파일을 다시 업로드 후 제출해주세요.</p>
+            <Button onClick={() => window.location.reload()}>새로 제출하기</Button>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
-  if (!branch) {
-    return <div>지점 정보를 불러오는 중입니다...</div>
+  if (branchesLoading) {
+    return (
+        <div className="flex items-center justify-center h-[60vh]">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="ml-4 text-lg">지점 목록을 불러오는 중입니다...</p>
+        </div>
+    );
+  }
+  
+  if (!selectedBranch) {
+    return (
+      <div className="flex items-center justify-center h-[60vh]">
+          <Card className="w-full max-w-md">
+              <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Building className="h-6 w-6 text-primary"/>지점 선택</CardTitle>
+                  <CardDescription>보고서를 제출할 지점을 선택해주세요.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                  <Select onValueChange={(branchId) => setSelectedBranch(branches?.find(b => b.id === branchId) || null)}>
+                      <SelectTrigger className="w-full h-12 text-base">
+                          <SelectValue placeholder="지점을 선택하세요..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                          {branches?.map(branch => (
+                              <SelectItem key={branch.id} value={branch.id} disabled={!branch.active}>{branch.name}</SelectItem>
+                          ))}
+                      </SelectContent>
+                  </Select>
+              </CardContent>
+          </Card>
+      </div>
+    )
   }
 
   return (
     <div className="container mx-auto max-w-5xl space-y-8">
       <SummaryCard
-        branchName={branch.name}
+        branchName={selectedBranch.name}
         month={new Date(month).getMonth() + 1 + ''}
         completedFiles={completedFilesCount}
         totalFiles={fileTypes.length}
       />
-      <div className="grid gap-6">
-        {fileTypes.map((type, index) => (
-          <FileUploadCard
-            key={type}
-            fileType={type}
-            description={fileDescriptions[type]}
-            fileNumber={index + 1}
-            fileData={files[type]}
-            onFileUpload={(file) => handleFileUpload(type, file)}
-          />
-        ))}
-      </div>
-      <div className="flex justify-end pt-4">
-        <Button
-          size="lg"
-          className="w-full md:w-auto font-bold text-lg"
-          disabled={completedFilesCount === 0 || isSubmitting}
-          onClick={handleFinalSubmit}
-        >
-          {isSubmitting ? (
-            <>
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              제출 중...
-            </>
-          ) : '최종 제출하기'}
-        </Button>
-      </div>
+      {isLoading ? (
+        <div className="flex items-center justify-center h-64">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="ml-4 text-lg">제출 내역을 불러오는 중입니다...</p>
+        </div>
+      ) : (
+      <>
+        <div className="grid gap-6">
+          {fileTypes.map((type, index) => (
+            <FileUploadCard
+              key={type}
+              fileType={type}
+              description={fileDescriptions[type]}
+              fileNumber={index + 1}
+              fileData={files[type]}
+              onFileUpload={(file) => handleFileUpload(type, file)}
+            />
+          ))}
+        </div>
+        <div className="flex justify-end pt-4">
+          <Button
+            size="lg"
+            className="w-full md:w-auto font-bold text-lg"
+            disabled={completedFilesCount === 0 || isSubmitting}
+            onClick={handleFinalSubmit}
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                제출 중...
+              </>
+            ) : '최종 제출하기'}
+          </Button>
+        </div>
+      </>
+      )}
     </div>
   );
 }

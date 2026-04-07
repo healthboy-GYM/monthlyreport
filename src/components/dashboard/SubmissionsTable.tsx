@@ -30,16 +30,16 @@ interface SubmissionsTableProps {
 }
 
 const statusStyles: { [key in SubmissionStatus]: string } = {
-  완료: 'bg-success/20 text-success-foreground border-success/30 hover:bg-success/30',
+  완료: 'bg-success/20 text-green-700 border-success/30 hover:bg-success/30 dark:text-green-300',
   부분제출: 'bg-warning/20 text-yellow-800 border-warning/30 hover:bg-warning/30 dark:text-yellow-300',
   미제출: 'bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20',
 };
 
 const fileStatusIcon = (uploaded: boolean) => {
   return uploaded ? (
-    <CheckCircle2 className="h-5 w-5 text-success" />
+    <CheckCircle2 className="h-5 w-5 text-green-500" />
   ) : (
-    <XCircle className="h-5 w-5 text-destructive" />
+    <XCircle className="h-5 w-5 text-red-500" />
   );
 };
 
@@ -51,14 +51,17 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   };
   
   const getUpdatedAt = (sub: Submission) => {
-    if (sub.status === '미제출') return 'N/A';
-    if (sub.updatedAt && typeof (sub.updatedAt as any).toDate === 'function') {
-        return format((sub.updatedAt as any).toDate(), 'PP p', { locale: ko });
-    }
+    if (sub.status === '미제출' || !sub.updatedAt) return 'N/A';
+    
+    let date;
     if (typeof sub.updatedAt === 'string') {
-        return format(parseISO(sub.updatedAt), 'PP p', { locale: ko });
+        date = parseISO(sub.updatedAt);
+    } else if (sub.updatedAt && 'toDate' in sub.updatedAt) {
+        date = (sub.updatedAt as any).toDate();
+    } else {
+        return 'N/A';
     }
-    return 'N/A';
+    return format(date, 'PP p', { locale: ko });
   }
 
   return (
@@ -68,11 +71,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           <TableHeader>
             <TableRow>
               <TableHead className="w-[120px]">지점명</TableHead>
-              <TableHead className="hidden md:table-cell">최종 업데이트</TableHead>
               {fileTypes.map((type) => (
                 <TableHead key={type} className="hidden lg:table-cell text-center">{type}</TableHead>
               ))}
               <TableHead className="text-center">상태</TableHead>
+              <TableHead className="hidden md:table-cell">최종 제출일</TableHead>
               <TableHead className="text-right">액션</TableHead>
             </TableRow>
           </TableHeader>
@@ -82,12 +85,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <>
                   <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
                       <TableCell className="font-medium">{sub.branchName}</TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {getUpdatedAt(sub)}
-                      </TableCell>
                       {fileTypes.map((type) => (
                         <TableCell key={type} className="hidden lg:table-cell text-center">
-                          {fileStatusIcon(sub.files[type]?.uploaded ?? false)}
+                          {fileStatusIcon(sub.files?.[type]?.uploaded ?? false)}
                         </TableCell>
                       ))}
                       <TableCell className="text-center">
@@ -95,6 +95,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                           {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
                           {sub.status}
                         </Badge>
+                      </TableCell>
+                       <TableCell className="hidden md:table-cell">
+                        {getUpdatedAt(sub)}
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -106,7 +109,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                           <DropdownMenuContent>
                             <DropdownMenuItem>
                               <FileDown className="mr-2 h-4 w-4" />
-                              <span>파일 다운로드</span>
+                              <span>파일 전체 다운로드</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem disabled={sub.status === '완료'}>
                               <Send className="mr-2 h-4 w-4" />
@@ -126,18 +129,18 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             ) : (
                             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                               {fileTypes.map((type) => {
-                                const file = sub.files[type];
+                                const file = sub.files?.[type];
                                 return (
                                 <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
                                   <p className="font-semibold text-sm">{type}</p>
                                   {file?.uploaded ? (
                                     <>
-                                      <p className="text-xs text-muted-foreground truncate">{file.filename}</p>
+                                      <p className="text-xs text-muted-foreground truncate" title={file.filename || ''}>{file.filename}</p>
                                       <p className="text-xs text-muted-foreground">{format(parseISO(file.uploadedAt!), 'yy-MM-dd HH:mm')}</p>
                                       <div className="flex gap-2 mt-2">
-                                        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => window.open(file.url!, '_blank')}>다운로드</Button>
-                                        {type === '업무일지' && file.url && (
-                                            <WorkLogSummary fileUrl={file.url} fileName={file.filename!} />
+                                        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => window.open(file.storageUrl!, '_blank')}>다운로드</Button>
+                                        {type === '업무일지' && file.storageUrl && (
+                                            <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
                                         )}
                                       </div>
                                     </>

@@ -1,109 +1,120 @@
 {
   "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "An administrator user.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "isAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "isAdmin", "createdAt"]
+    },
     "Branch": {
       "title": "Branch",
       "description": "A gym branch.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "The UID of the user account for this branch."
-        },
-        "name": {
-          "type": "string"
-        },
-        "email": {
-          "type": "string",
-          "format": "email"
-        },
-        "phone": {
-          "type": "string"
-        },
-        "region": {
-          "type": "string"
-        },
-        "role": {
-          "type": "string",
-          "enum": ["branch", "admin"]
-        },
-        "aliases": {
-            "type": "string"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "name": { "type": "string", "description": "Branch name (e.g., '강남본점')" },
+        "phone": { "type": "string", "description": "Contact phone number" },
+        "region": { "type": "string", "description": "Geographic region" },
+        "active": { "type": "boolean", "description": "Whether the branch is active" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "name", "email", "role", "createdAt"]
+      "required": ["name", "active", "createdAt"]
     },
     "Submission": {
       "title": "Submission",
       "description": "A monthly report submission from a branch.",
       "type": "object",
       "properties": {
-        "branchId": {
-          "type": "string"
-        },
-        "branchName": {
-            "type": "string"
-        },
-        "userId": {
-            "type": "string"
-        },
-        "month": {
-            "type": "string",
-            "description": "The month of the report in YYYY-MM format."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["완료", "부분제출", "미제출"]
-        },
-        "submittedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
+        "branchName": { "type": "string" },
+        "status": { "type": "string", "enum": ["완료", "부분제출", "미제출"] },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
         "files": {
           "type": "object",
-          "description": "Map of file types to file entries.",
-           "additionalProperties": {
-            "$ref": "#/backend/entities/FileEntry"
+          "properties": {
+            "업무일지": { "$ref": "#/backend/entities/FileEntry" },
+            "지출내역서": { "$ref": "#/backend/entities/FileEntry" },
+            "급여파일": { "$ref": "#/backend/entities/FileEntry" },
+            "지점 총페이롤": { "$ref": "#/backend/entities/FileEntry" },
+            "개인페이롤": { "$ref": "#/backend/entities/FileEntry" }
           }
         }
       },
-      "required": ["branchId", "branchName", "userId", "month", "status", "updatedAt", "files"]
+      "required": ["branchName", "status", "updatedAt", "files"]
     },
     "FileEntry": {
-        "title": "File Entry",
-        "description": "Details of an uploaded file.",
-        "type": "object",
-        "properties": {
-            "uploaded": {"type": "boolean"},
-            "filename": {"type": "string"},
-            "url": {"type": "string", "format": "uri"},
-            "uploadedAt": {"type": "string", "format": "date-time"}
-        },
-        "required": ["uploaded"]
+      "title": "File Entry",
+      "description": "Details of an uploaded file.",
+      "type": "object",
+      "properties": {
+        "uploaded": { "type": "boolean" },
+        "filename": { "type": "string" },
+        "storageUrl": { "type": "string", "format": "uri" },
+        "driveFileId": { "type": "string" },
+        "driveUrl": { "type": "string", "format": "uri" },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uploaded"]
+    },
+    "MonthlyStats": {
+      "title": "Monthly Stats",
+      "description": "Aggregated stats for a given month.",
+      "type": "object",
+      "properties": {
+        "month": { "type": "string" },
+        "total": { "type": "number" },
+        "completed": { "type": "number" },
+        "partial": { "type": "number" },
+        "missing": { "type": "number" },
+        "completionRate": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["month", "total", "completed", "partial", "missing", "updatedAt"]
+    },
+    "RemindLog": {
+      "title": "Remind Log",
+      "description": "A log of reminder notifications sent to branches.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "phone": { "type": "string" },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "month": { "type": "string" },
+        "type": { "type": "string", "enum": ["시작알림", "1차", "2차", "수동"] },
+        "messageContent": { "type": "string" }
+      },
+      "required": ["branchId", "branchName", "sentAt", "month", "type"]
     }
   },
   "auth": {
     "providers": ["email_password"]
   },
   "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/backend/entities/Admin" },
+      "description": "Stores admin user information."
+    },
     "/branches/{branchId}": {
-      "schema": {
-        "$ref": "#/backend/entities/Branch"
-      },
+      "schema": { "$ref": "#/backend/entities/Branch" },
       "description": "Stores information about each gym branch."
     },
-    "/submissions/{submissionId}": {
-      "schema": {
-        "$ref": "#/backend/entities/Submission"
-      },
-      "description": "Stores all report submissions from branches."
+    "/submissions/{month}/data/{branchId}": {
+      "schema": { "$ref": "#/backend/entities/Submission" },
+      "description": "Stores monthly submissions for each branch."
+    },
+    "/monthlyStats/{month}": {
+      "schema": { "$ref": "#/backend/entities/MonthlyStats" },
+      "description": "Stores aggregated submission stats for each month."
+    },
+    "/remindLogs/{docId}": {
+      "schema": { "$ref": "#/backend/entities/RemindLog" },
+      "description": "Logs for reminder notifications."
     }
   }
 }

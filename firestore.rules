@@ -3,26 +3,37 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isOwner(userId) {
-      return request.auth.uid == userId;
-    }
-    
     function isAdmin() {
       // In a real app, this should be a custom claim, not based on email.
       return request.auth.token.email.lower() == 'healthboy100@gmail.com';
     }
 
+    // Branch list: readable by anyone for the dropdown, writable only by admins.
     match /branches/{branchId} {
-      allow read: if request.auth != null;
-      allow create: if isAdmin();
-      allow update, delete: if isAdmin();
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    match /submissions/{submissionId} {
-      allow read: if isAdmin() || isOwner(resource.data.userId);
-      allow create: if request.auth != null && isOwner(request.resource.data.userId);
-      allow update: if isAdmin() || isOwner(resource.data.userId);
-      allow delete: if isAdmin();
+    // Submissions: Writable by anyone (for no-login submission), readable only by admins.
+    match /submissions/{month}/data/{branchId} {
+      allow write: if true;
+      allow read: if isAdmin();
+    }
+
+    // Monthly stats: Readable by admins, writable only by Cloud Functions (backend).
+    match /monthlyStats/{month} {
+      allow read: if isAdmin();
+      allow write: if false; 
+    }
+
+    // Admin info: Not used for rules, restricted.
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    // Reminder logs: Readable and writable by admins.
+    match /remindLogs/{docId} {
+      allow read, write: if isAdmin();
     }
   }
 }

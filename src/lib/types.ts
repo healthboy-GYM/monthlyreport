@@ -6,7 +6,9 @@ export type FileType = (typeof fileTypes)[number];
 export interface FileEntry {
   uploaded: boolean;
   filename: string | null;
-  url: string | null;
+  storageUrl: string | null;
+  driveFileId?: string | null;
+  driveUrl?: string | null;
   uploadedAt: string | null;
 }
 
@@ -17,25 +19,38 @@ export type SubmissionFiles = {
 export type SubmissionStatus = "완료" | "부분제출" | "미제출";
 
 export interface Submission {
-  id: string;
-  branchId: string;
+  id: string; // Document ID is branchId
   branchName: string;
-  userId: string;
-  month: string;
   status: SubmissionStatus;
-  submittedAt: string | null;
+  submittedAt: Timestamp | string | null;
   updatedAt: Timestamp | string;
   files: SubmissionFiles;
 }
 
 export interface Branch {
   id: string;
-  uid: string;
   name: string;
-  email: string;
   phone: string;
   region: string;
-  role: "branch" | "admin";
-  aliases: string;
+  active: boolean;
   createdAt: Timestamp | string;
+}
+
+export interface Admin {
+  id: string; // UID
+  email: string;
+  name: string;
+  isAdmin: boolean;
+  createdAt: Timestamp | string;
+}
+
+export interface MonthlyStats {
+    id: string; // YYYY-MM
+    month: string;
+    total: number;
+    completed: number;
+    partial: number;
+    missing: number;
+    completionRate: number;
+    updatedAt: Timestamp | string;
 }

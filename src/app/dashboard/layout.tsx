@@ -12,7 +12,7 @@ import {
   SidebarTrigger,
   SidebarInset,
 } from '@/components/ui/sidebar';
-import { Home, FileText, Users, LogOut, Settings } from 'lucide-react';
+import { Home, FileText, Users, LogOut, Settings, Building } from 'lucide-react';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
@@ -31,7 +31,7 @@ export default function DashboardLayout({
   const router = useRouter();
 
   React.useEffect(() => {
-    if (!loading && (!user || !roles.includes('admin'))) {
+    if (!loading && !roles.includes('admin')) {
       router.push('/');
     }
   }, [user, roles, loading, router]);
@@ -72,16 +72,8 @@ export default function DashboardLayout({
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild>
-                  <Link href="#">
-                    <FileText />
-                    보고서 관리
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild>
-                  <Link href="#">
-                    <Users />
+                  <Link href="/dashboard/branches">
+                    <Building />
                     지점 관리
                   </Link>
                 </SidebarMenuButton>
@@ -117,6 +109,7 @@ export default function DashboardLayout({
               name={user.displayName || "본사 관리자"}
               email={user.email || ""}
               imageUrl={user.photoURL || undefined}
+              onLogout={handleLogout}
             />
           </header>
           <main className="flex-1 p-4 md:p-6 lg:p-8">
