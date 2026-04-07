@@ -3,7 +3,7 @@ import React from 'react';
 import { StatCards } from '@/components/dashboard/StatCards';
 import { SubmissionsTable } from '@/components/dashboard/SubmissionsTable';
 import { Button } from '@/components/ui/button';
-import { Download, Search, Filter, MailQuestion } from 'lucide-react';
+import { Download, Search, Filter, MailQuestion, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -25,8 +25,8 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
-import { collection, query, orderBy } from 'firebase/firestore';
-import { Branch, Submission } from '@/lib/types';
+import { collection, query, orderBy, writeBatch, doc, serverTimestamp } from 'firebase/firestore';
+import { Branch, Submission, fileTypes } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -36,6 +36,7 @@ export default function DashboardPage() {
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
   const [searchTerm, setSearchTerm] = React.useState('');
   const [showStartMonthDialog, setShowStartMonthDialog] = React.useState(false);
+  const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
 
   const branchesQuery = db ? query(collection(db, 'branches'), orderBy('name', 'asc')) : null;
@@ -101,15 +102,68 @@ export default function DashboardPage() {
 
   const isLoading = branchesLoading || submissionsLoading;
   
-  const handleStartMonthSubmission = () => {
-    // In the future, this will trigger a cloud function.
-    console.log("Starting submission for a new month...");
-    toast({
-        title: "기능 준비 중",
-        description: "전체 지점 제출 시작 알림 기능은 현재 개발 중입니다.",
-    });
+  const handleStartMonthSubmission = async () => {
+    if (!db || !branches || branches.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: '오류',
+        description: '지점 정보를 불러올 수 없습니다.',
+      });
+      return;
+    }
+
+    setIsStartingMonth(true);
     setShowStartMonthDialog(false);
-  }
+
+    try {
+      const batch = writeBatch(db);
+      const monthToStart = getMonthsForSelector()[0].value;
+
+      const initialFiles: Submission['files'] = fileTypes.reduce((acc, fileType) => {
+        acc[fileType] = {
+          uploaded: false,
+          filename: null,
+          storageUrl: null,
+          driveFileId: null,
+          driveUrl: null,
+          uploadedAt: null,
+        };
+        return acc;
+      }, {} as Submission['files']);
+      
+      branches.forEach((branch) => {
+        if (branch.active) {
+          const subDocRef = doc(db, 'submissions', monthToStart, 'data', branch.id);
+          const newSubmissionData = {
+            branchName: branch.name,
+            status: '미제출' as const,
+            updatedAt: serverTimestamp(),
+            files: initialFiles,
+            month: monthToStart,
+            submittedAt: null,
+          };
+          batch.set(subDocRef, newSubmissionData);
+        }
+      });
+
+      await batch.commit();
+
+      toast({
+        title: '성공',
+        description: `${monthToStart} 제출이 시작되었습니다. 모든 활성 지점의 상태가 '미제출'로 초기화되었습니다.`,
+      });
+
+    } catch (error: any) {
+      console.error('Error starting month submission: ', error);
+      toast({
+        variant: 'destructive',
+        title: '제출 시작 실패',
+        description: '월별 제출을 시작하는 중 오류가 발생했습니다.',
+      });
+    } finally {
+      setIsStartingMonth(false);
+    }
+  };
 
   return (
     <>
@@ -119,9 +173,13 @@ export default function DashboardPage() {
             <TabsTrigger value="monthly">월별 현황</TabsTrigger>
             <TabsTrigger value="annual">연간 현황</TabsTrigger>
           </TabsList>
-          <Button onClick={() => setShowStartMonthDialog(true)}>
-            <MailQuestion className="mr-2 h-4 w-4"/>
-            이번달 제출 시작
+          <Button onClick={() => setShowStartMonthDialog(true)} disabled={isStartingMonth}>
+            {isStartingMonth ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <MailQuestion className="mr-2 h-4 w-4"/>
+            )}
+            {isStartingMonth ? '처리 중...' : '이번달 제출 시작'}
           </Button>
         </div>
         <TabsContent value="monthly" className="space-y-4">
@@ -183,12 +241,16 @@ export default function DashboardPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>이번달 제출을 시작하시겠습니까?</AlertDialogTitle>
             <AlertDialogDescription>
-              모든 지점에 보고서 제출 시작 알림톡이 발송됩니다. 이 작업은 되돌릴 수 없습니다.
+              모든 활성 지점에 보고서 제출을 요청합니다. 이 작업은 되돌릴 수 없으며,
+              이미 일부 파일을 제출한 지점이 있더라도 상태가 '미제출'로 초기화됩니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={handleStartMonthSubmission}>확인 및 발송</AlertDialogAction>
+            <AlertDialogAction onClick={handleStartMonthSubmission} disabled={isStartingMonth}>
+              {isStartingMonth ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              확인 및 시작
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
