@@ -63,9 +63,14 @@ export const useUser = (): UseUserResult => {
     return [];
   }, [user, isAdmin, branch]);
 
-  // 5. Determine the final loading state. Loading is true until auth is resolved AND role is determined.
-  const isRoleLoading = user ? (adminLoading || (!isAdmin && branchLoading)) : false;
-  const loading = authLoading || isRoleLoading;
+  // 5. Determine the final loading state.
+  const loading = useMemo(() => {
+    if (authLoading) return true; // Waiting for auth to initialize
+    if (user && adminLoading) return true; // User is present, but we are still checking if they are an admin
+    // For non-admins, we could also check branchLoading, but for this app's logic,
+    // if a logged-in user is not an admin, they are redirected anyway.
+    return false; // Auth is done, and admin check is done.
+  }, [authLoading, user, adminLoading]);
   
   return { user, roles, branch, loading };
 };
