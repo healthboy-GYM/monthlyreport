@@ -13,7 +13,10 @@ export default function BranchesPage() {
   const db = useFirestore();
   const [searchTerm, setSearchTerm] = React.useState('');
 
-  const branchesQuery = db ? query(collection(db, 'branches'), orderBy('name', 'asc')) : null;
+  const branchesQuery = React.useMemo(() => {
+    if (!db) return null;
+    return query(collection(db, 'branches'), orderBy('name', 'asc'));
+  }, [db]);
   const { data: branches, loading } = useCollection<Branch>(branchesQuery);
 
   const filteredBranches = React.useMemo(() => {

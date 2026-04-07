@@ -40,10 +40,16 @@ export default function DashboardPage() {
   const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
 
-  const branchesQuery = db ? query(collection(db, 'branches'), orderBy('name', 'asc')) : null;
+  const branchesQuery = React.useMemo(() => {
+    if (!db) return null;
+    return query(collection(db, 'branches'), orderBy('name', 'asc'));
+  }, [db]);
   const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
 
-  const submissionsQuery = db ? query(collection(db, 'submissions', currentMonth, 'data')) : null;
+  const submissionsQuery = React.useMemo(() => {
+    if (!db) return null;
+    return query(collection(db, 'submissions', currentMonth, 'data'));
+  }, [db, currentMonth]);
   const { data: submissions, loading: submissionsLoading } = useCollection<Submission>(submissionsQuery);
 
   const { totalBranches, completed, partial, pending } = React.useMemo(() => {
