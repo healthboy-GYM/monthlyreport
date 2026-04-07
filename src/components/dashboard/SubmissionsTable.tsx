@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Card, CardContent } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { WorkLogSummary } from './WorkLogSummary';
 import {
   AlertDialog,
@@ -107,101 +107,101 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             </TableHeader>
             <TableBody>
               {submissions.map((sub) => (
-                <Collapsible asChild key={sub.id} open={openRow === sub.id} onOpenChange={() => toggleRow(sub.id)}>
-                  <>
-                    <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
-                        <TableCell className="font-medium">{sub.branchName}</TableCell>
-                        <TableCell>{sub.region}</TableCell>
-                        {fileTypes.map((type) => (
-                          <TableCell key={type} className="hidden lg:table-cell text-center">
-                            {fileStatusIcon(sub.files?.[type]?.uploaded ?? false)}
-                          </TableCell>
-                        ))}
-                        <TableCell className="text-center">
-                          <Badge variant="outline" className={statusStyles[sub.status]}>
-                            {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
-                            {sub.status}
-                          </Badge>
+                <React.Fragment key={sub.id}>
+                  <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
+                      <TableCell className="font-medium">{sub.branchName}</TableCell>
+                      <TableCell>{sub.region}</TableCell>
+                      {fileTypes.map((type) => (
+                        <TableCell key={type} className="hidden lg:table-cell text-center">
+                          {fileStatusIcon(sub.files?.[type]?.uploaded ?? false)}
                         </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          {getUpdatedAt(sub)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent>
-                              <DropdownMenuItem>
-                                <FileDown className="mr-2 h-4 w-4" />
-                                <span>파일 전체 다운로드</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                disabled={sub.status === '완료'}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setReminderTarget(sub);
-                                }}
-                              >
-                                <Send className="mr-2 h-4 w-4" />
-                                <span>리마인드 발송</span>
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
-                    <CollapsibleContent asChild>
-                      <TableRow>
-                        <TableCell colSpan={10} className="p-0">
-                            <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
-                              <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
-                              {sub.status === '미제출' ? (
-                                  <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
-                              ) : (
-                              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-                                {fileTypes.map((type) => {
-                                  const file = sub.files?.[type];
-                                  return (
-                                  <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
-                                    <p className="font-semibold text-sm">{type}</p>
-                                    {file?.uploaded ? (
-                                      <>
-                                        <p className="text-xs text-muted-foreground truncate" title={file.filename || ''}>{file.filename}</p>
-                                        <p className="text-xs text-muted-foreground">{file.uploadedAt ? format(parseISO(file.uploadedAt), 'yy-MM-dd HH:mm') : ''}</p>
-                                        <div className="flex items-center gap-2 mt-2 flex-wrap">
-                                          {file.storageUrl && 
-                                            <Button asChild variant="link" size="sm" className="h-auto p-0">
-                                              <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
-                                            </Button>
-                                          }
-                                          {file.driveUrl && 
-                                            <Button asChild variant="link" size="sm" className="h-auto p-0 text-blue-600">
-                                              <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
-                                                Drive 보기 <ExternalLink className="h-3 w-3"/>
-                                              </a>
-                                            </Button>
-                                          }
-                                          {type === '업무일지' && file.storageUrl && (
-                                              <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
-                                          )}
-                                        </div>
-                                      </>
-                                    ) : (
-                                      <p className="text-xs text-destructive mt-1">미제출</p>
-                                    )}
-                                  </div>
-                                  )
-                                })}
+                      ))}
+                      <TableCell className="text-center">
+                        <Badge variant="outline" className={statusStyles[sub.status]}>
+                          {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
+                          {sub.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {getUpdatedAt(sub)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuItem>
+                              <FileDown className="mr-2 h-4 w-4" />
+                              <span>파일 전체 다운로드</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={sub.status === '완료'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReminderTarget(sub);
+                              }}
+                            >
+                              <Send className="mr-2 h-4 w-4" />
+                              <span>리마인드 발송</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell colSpan={10} className="p-0 border-none">
+                        <Collapsible open={openRow === sub.id}>
+                          <CollapsibleContent>
+                              <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
+                                <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
+                                {sub.status === '미제출' ? (
+                                    <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
+                                ) : (
+                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                                  {fileTypes.map((type) => {
+                                    const file = sub.files?.[type];
+                                    return (
+                                    <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
+                                      <p className="font-semibold text-sm">{type}</p>
+                                      {file?.uploaded ? (
+                                        <>
+                                          <p className="text-xs text-muted-foreground truncate" title={file.filename || ''}>{file.filename}</p>
+                                          <p className="text-xs text-muted-foreground">{file.uploadedAt ? format(parseISO(file.uploadedAt), 'yy-MM-dd HH:mm') : ''}</p>
+                                          <div className="flex items-center gap-2 mt-2 flex-wrap">
+                                            {file.storageUrl && 
+                                              <Button asChild variant="link" size="sm" className="h-auto p-0">
+                                                <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
+                                              </Button>
+                                            }
+                                            {file.driveUrl && 
+                                              <Button asChild variant="link" size="sm" className="h-auto p-0 text-blue-600">
+                                                <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
+                                                  Drive 보기 <ExternalLink className="h-3 w-3"/>
+                                                </a>
+                                              </Button>
+                                            }
+                                            {type === '업무일지' && file.storageUrl && (
+                                                <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
+                                            )}
+                                          </div>
+                                        </>
+                                      ) : (
+                                        <p className="text-xs text-destructive mt-1">미제출</p>
+                                      )}
+                                    </div>
+                                    )
+                                  })}
+                                </div>
+                                )}
                               </div>
-                              )}
-                            </div>
-                        </TableCell>
-                      </TableRow>
-                    </CollapsibleContent>
-                  </>
-                </Collapsible>
+                          </CollapsibleContent>
+                        </Collapsible>
+                      </TableCell>
+                    </TableRow>
+                </React.Fragment>
               ))}
             </TableBody>
           </Table>
