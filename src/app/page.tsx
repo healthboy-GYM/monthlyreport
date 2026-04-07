@@ -51,7 +51,6 @@ export default function LoginPage() {
 
     } catch (error: any) {
       setError('이메일 또는 비밀번호가 올바르지 않습니다.');
-      console.error(error);
       toast({
         variant: 'destructive',
         title: '로그인 실패',
