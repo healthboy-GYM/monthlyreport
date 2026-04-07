@@ -51,8 +51,8 @@ export function GuideDialog({ title, text, images, open, onOpenChange }: GuideDi
             {images.map((imgSrc, index) => (
               <CarouselItem key={index}>
                 <Card>
-                  <CardContent className="flex aspect-video items-center justify-center p-0 relative overflow-hidden rounded-lg">
-                    <a href={imgSrc} target="_blank" rel="noopener noreferrer" className="w-full h-full block">
+                  <CardContent className="flex aspect-video items-center justify-center p-0 overflow-hidden rounded-lg">
+                    <a href={imgSrc} target="_blank" rel="noopener noreferrer" className="w-full h-full block relative">
                         <Image
                             src={imgSrc}
                             alt={`${title} 가이드 이미지 ${index + 1}`}
