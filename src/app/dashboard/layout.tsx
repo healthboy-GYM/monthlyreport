@@ -71,11 +71,12 @@ export default function DashboardLayout({
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={pathname === '/dashboard/branches'}>
-                  <Link href="/dashboard/branches">
-                    <Building />
-                    지점 관리
-                  </Link>
+                <SidebarMenuButton
+                  isActive={pathname === '/dashboard/branches'}
+                  onClick={() => router.push('/dashboard/branches')}
+                >
+                  <Building />
+                  지점 관리
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
