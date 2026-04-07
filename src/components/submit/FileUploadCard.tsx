@@ -1,0 +1,141 @@
+"use client";
+
+import React, { useState, useCallback, useRef } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { FileEntry } from '@/lib/types';
+import { UploadCloud, FileCheck, Info, Loader2, RefreshCw } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+
+interface FileUploadCardProps {
+  fileType: string;
+  description: string;
+  fileNumber: number;
+  fileData?: FileEntry;
+  onFileUpload: (file: File) => void;
+}
+
+const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
+
+export function FileUploadCard({ fileType, description, fileNumber, fileData, onFileUpload }: FileUploadCardProps) {
+  const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileSelect = (file: File | null) => {
+    if (file) {
+      setIsUploading(true);
+      // Simulate upload delay
+      setTimeout(() => {
+        onFileUpload(file);
+        setIsUploading(false);
+      }, 1000);
+    }
+  };
+
+  const onDragEnter = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const onDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  }, []);
+  
+  const onDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const onDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFileSelect(e.dataTransfer.files[0]);
+      e.dataTransfer.clearData();
+    }
+  }, []);
+
+  const handleButtonClick = () => {
+    fileInputRef.current?.click();
+  }
+
+  return (
+    <Card className="shadow-sm transition-all hover:shadow-md">
+      <CardHeader className="flex flex-row items-start justify-between">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <span className="flex items-center justify-center h-6 w-6 rounded-full bg-primary text-primary-foreground font-bold text-sm">
+              {fileNumber}
+            </span>
+            {fileType}
+          </CardTitle>
+          <CardDescription className="mt-1 ml-8">{description}</CardDescription>
+        </div>
+        <TooltipProvider>
+            <Tooltip>
+                <TooltipTrigger>
+                    <Info className="h-4 w-4 text-muted-foreground cursor-pointer" />
+                </TooltipTrigger>
+                <TooltipContent>
+                    <p>허용 파일 형식: {allowedFileTypes}</p>
+                    <p>파일명 규칙: 파일종류_지점명_YYYY-MM.확장자</p>
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
+      </CardHeader>
+      <CardContent>
+        {isUploading ? (
+          <div className="flex flex-col items-center justify-center gap-2 text-primary p-8 rounded-lg border-2 border-dashed">
+            <Loader2 className="h-8 w-8 animate-spin" />
+            <p className="font-semibold">업로드 중...</p>
+          </div>
+        ) : fileData?.uploaded ? (
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between p-4 rounded-lg bg-green-50 dark:bg-green-900/50 border border-green-200 dark:border-green-800">
+            <div className="flex items-center gap-3">
+              <FileCheck className="h-6 w-6 text-success" />
+              <div>
+                <p className="font-semibold text-green-800 dark:text-green-200">{fileData.filename}</p>
+                <p className="text-xs text-muted-foreground">
+                  {format(parseISO(fileData.uploadedAt!), 'yyyy-MM-dd HH:mm')} 업로드
+                </p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" className="mt-2 md:mt-0" onClick={handleButtonClick}>
+              <RefreshCw className="mr-2 h-4 w-4" />
+              재업로드
+            </Button>
+          </div>
+        ) : (
+          <div
+            className={cn("flex flex-col items-center justify-center p-8 rounded-lg border-2 border-dashed cursor-pointer transition-colors",
+                isDragging ? "border-primary bg-primary/10" : "border-gray-300 dark:border-gray-700 hover:border-primary/50"
+            )}
+            onDragEnter={onDragEnter}
+            onDragLeave={onDragLeave}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
+            onClick={handleButtonClick}
+          >
+            <UploadCloud className="h-8 w-8 text-gray-400" />
+            <p className="mt-2 font-semibold">파일을 클릭하거나 드래그하여 업로드</p>
+            <p className="text-xs text-muted-foreground">{allowedFileTypes} 허용</p>
+          </div>
+        )}
+        <input
+          type="file"
+          ref={fileInputRef}
+          className="hidden"
+          onChange={(e) => handleFileSelect(e.target.files ? e.target.files[0] : null)}
+          accept={allowedFileTypes}
+        />
+      </CardContent>
+    </Card>
+  );
+}

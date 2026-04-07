@@ -1,0 +1,150 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot } from 'lucide-react';
+import { Submission, fileTypes, SubmissionStatus } from '@/lib/types';
+import { format, parseISO } from 'date-fns';
+import { ko } from 'date-fns/locale';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Card, CardContent } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { WorkLogSummary } from './WorkLogSummary';
+
+interface SubmissionsTableProps {
+  submissions: Submission[];
+}
+
+const statusStyles: { [key in SubmissionStatus]: string } = {
+  완료: 'bg-success/20 text-success-foreground border-success/30 hover:bg-success/30',
+  부분제출: 'bg-warning/20 text-yellow-800 border-warning/30 hover:bg-warning/30 dark:text-yellow-300',
+  미제출: 'bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20',
+};
+
+const fileStatusIcon = (uploaded: boolean) => {
+  return uploaded ? (
+    <CheckCircle2 className="h-5 w-5 text-success" />
+  ) : (
+    <XCircle className="h-5 w-5 text-destructive" />
+  );
+};
+
+export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
+  const [openRow, setOpenRow] = useState<string | null>(null);
+
+  const toggleRow = (id: string) => {
+    setOpenRow(openRow === id ? null : id);
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[120px]">지점명</TableHead>
+              <TableHead className="hidden md:table-cell">최종 업데이트</TableHead>
+              {fileTypes.map((type) => (
+                <TableHead key={type} className="hidden lg:table-cell text-center">{type}</TableHead>
+              ))}
+              <TableHead className="text-center">상태</TableHead>
+              <TableHead className="text-right">액션</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {submissions.map((sub) => (
+              <Collapsible asChild key={sub.id} open={openRow === sub.id} onOpenChange={() => toggleRow(sub.id)}>
+                <>
+                  <CollapsibleTrigger asChild>
+                    <TableRow className="cursor-pointer hover:bg-muted/50">
+                      <TableCell className="font-medium">{sub.branchName}</TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {format(parseISO(sub.updatedAt), 'PP p', { locale: ko })}
+                      </TableCell>
+                      {fileTypes.map((type) => (
+                        <TableCell key={type} className="hidden lg:table-cell text-center">
+                          {fileStatusIcon(sub.files[type]?.uploaded ?? false)}
+                        </TableCell>
+                      ))}
+                      <TableCell className="text-center">
+                        <Badge variant="outline" className={statusStyles[sub.status]}>
+                          {sub.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon">
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuItem>
+                              <FileDown className="mr-2 h-4 w-4" />
+                              <span>파일 다운로드</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem>
+                              <Send className="mr-2 h-4 w-4" />
+                              <span>리마인드 발송</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent asChild>
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                          <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
+                            <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
+                            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                              {fileTypes.map((type) => {
+                                const file = sub.files[type];
+                                return (
+                                <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
+                                  <p className="font-semibold text-sm">{type}</p>
+                                  {file?.uploaded ? (
+                                    <>
+                                      <p className="text-xs text-muted-foreground truncate">{file.filename}</p>
+                                      <p className="text-xs text-muted-foreground">{format(parseISO(file.uploadedAt!), 'yy-MM-dd HH:mm')}</p>
+                                      <div className="flex gap-2 mt-2">
+                                        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => window.open(file.url!, '_blank')}>다운로드</Button>
+                                        {type === '업무일지' && file.url && (
+                                            <WorkLogSummary fileUrl={file.url} fileName={file.filename!} />
+                                        )}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <p className="text-xs text-destructive mt-1">미제출</p>
+                                  )}
+                                </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                      </TableCell>
+                    </TableRow>
+                  </CollapsibleContent>
+                </>
+              </Collapsible>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
