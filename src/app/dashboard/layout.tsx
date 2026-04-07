@@ -25,16 +25,16 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, roles, loading } = useUser();
+  const { user, isAdmin, loading } = useUser();
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   React.useEffect(() => {
-    if (!loading && !roles.includes('admin')) {
+    if (!loading && !isAdmin) {
       router.push('/');
     }
-  }, [user, roles, loading, router]);
+  }, [user, isAdmin, loading, router]);
 
   const handleLogout = async () => {
     if (auth) {

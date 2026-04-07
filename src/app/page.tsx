@@ -19,18 +19,16 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const auth = useAuth();
-  const { user, roles } = useUser();
+  const { user, isAdmin } = useUser();
   const { toast } = useToast();
 
   useEffect(() => {
     if (user) {
-      if (roles.includes('admin')) {
+      if (isAdmin) {
         router.push('/dashboard');
-      } else if (roles.includes('branch')) {
-        router.push('/submit');
       }
     }
-  }, [user, roles, router]);
+  }, [user, isAdmin, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
