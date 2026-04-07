@@ -25,7 +25,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
-import { collection, query, orderBy, writeBatch, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, orderBy, writeBatch, doc, serverTimestamp, getDocs, limit } from 'firebase/firestore';
 import { Branch, Submission, fileTypes } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -116,9 +116,25 @@ export default function DashboardPage() {
     setShowStartMonthDialog(false);
 
     try {
-      const batch = writeBatch(db);
       const monthToStart = getMonthsForSelector()[0].value;
 
+      // Check if submissions for this month already exist
+      const submissionsCollectionRef = collection(db, 'submissions', monthToStart, 'data');
+      const checkQuery = query(submissionsCollectionRef, limit(1));
+      const checkSnapshot = await getDocs(checkQuery);
+
+      if (!checkSnapshot.empty) {
+        toast({
+          variant: "destructive",
+          title: "이미 시작됨",
+          description: `${monthToStart}월 제출이 이미 시작되었습니다.`,
+        });
+        setIsStartingMonth(false);
+        return;
+      }
+
+      const batch = writeBatch(db);
+      
       const initialFiles: Submission['files'] = fileTypes.reduce((acc, fileType) => {
         acc[fileType] = {
           uploaded: false,
@@ -241,8 +257,8 @@ export default function DashboardPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>이번달 제출을 시작하시겠습니까?</AlertDialogTitle>
             <AlertDialogDescription>
-              모든 활성 지점에 보고서 제출을 요청합니다. 이 작업은 되돌릴 수 없으며,
-              이미 일부 파일을 제출한 지점이 있더라도 상태가 '미제출'로 초기화됩니다.
+              모든 활성 지점에 보고서 제출을 요청합니다. 이 작업은 되돌릴 수 없습니다.
+              이미 시작된 경우, 추가 작업은 실행되지 않습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
