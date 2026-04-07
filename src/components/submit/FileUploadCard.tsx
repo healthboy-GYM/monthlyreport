@@ -82,7 +82,8 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
                 </TooltipTrigger>
                 <TooltipContent>
                     <p>허용 파일 형식: {allowedFileTypes}</p>
-                    <p>파일명 규칙: 파일종류_지점명_YYYY-MM.확장자</p>
+                    <p>파일명 규칙: YY년MM월 ㅇㅇ점 파일종류.확장자</p>
+                    <p className='font-bold'>예시: 24년05월 강남본점 업무일지.xlsx</p>
                 </TooltipContent>
             </Tooltip>
         </TooltipProvider>
@@ -100,7 +101,7 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
               <div className="overflow-hidden">
                 <p className="font-semibold text-green-800 dark:text-green-200 truncate" title={fileData.filename || ''}>{fileData.filename}</p>
                 <p className="text-xs text-muted-foreground">
-                  {format(parseISO(fileData.uploadedAt!), 'yyyy-MM-dd HH:mm')} 업로드
+                  {fileData.uploadedAt ? format(parseISO(fileData.uploadedAt), 'yyyy-MM-dd HH:mm') : ''} 업로드
                 </p>
               </div>
             </div>

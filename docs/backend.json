@@ -32,16 +32,21 @@
       "properties": {
         "branchName": { "type": "string" },
         "status": { "type": "string", "enum": ["완료", "부분제출", "미제출"] },
+        "deadlineStatus": { "type": "string", "enum": ["기한내", "지각", "부분지각", "미제출"] },
         "submittedAt": { "type": "string", "format": "date-time" },
+        "lastUploadAt": { "type": "string", "format": "date-time" },
+        "daysOverdue": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "files": {
           "type": "object",
           "properties": {
+            "사업자·예비비 계좌 거래내역": { "$ref": "#/backend/entities/FileEntry" },
+            "급여대장": { "$ref": "#/backend/entities/FileEntry" },
             "업무일지": { "$ref": "#/backend/entities/FileEntry" },
             "지출내역서": { "$ref": "#/backend/entities/FileEntry" },
-            "급여파일": { "$ref": "#/backend/entities/FileEntry" },
-            "지점 총페이롤": { "$ref": "#/backend/entities/FileEntry" },
-            "개인페이롤": { "$ref": "#/backend/entities/FileEntry" }
+            "환불 리스트": { "$ref": "#/backend/entities/FileEntry" },
+            "미수금 관리 내역": { "$ref": "#/backend/entities/FileEntry" },
+            "정산표": { "$ref": "#/backend/entities/FileEntry" }
           }
         }
       },
@@ -67,14 +72,21 @@
       "type": "object",
       "properties": {
         "month": { "type": "string" },
+        "deadline": { "type": "string", "format": "date-time" },
         "total": { "type": "number" },
         "completed": { "type": "number" },
+        "onTime": { "type": "number" },
+        "late": { "type": "number" },
         "partial": { "type": "number" },
         "missing": { "type": "number" },
         "completionRate": { "type": "number" },
+        "onTimeRate": { "type": "number" },
+        "avgSubmitDay": { "type": "number" },
+        "lateSubmissions": { "type": "array", "items": { "type": "string" } },
+        "missingBranches": { "type": "array", "items": { "type": "string" } },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["month", "total", "completed", "partial", "missing", "updatedAt"]
+      "required": ["month", "total", "completed", "onTime", "late", "partial", "missing", "updatedAt"]
     },
     "RemindLog": {
       "title": "Remind Log",

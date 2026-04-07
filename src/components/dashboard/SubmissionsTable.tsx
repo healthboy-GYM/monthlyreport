@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink } from 'lucide-react';
-import { Submission, fileTypes, SubmissionStatus } from '@/lib/types';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock } from 'lucide-react';
+import { Submission, fileTypes, SubmissionStatus, DeadlineStatus } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import {
@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Card, CardContent } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { WorkLogSummary } from './WorkLogSummary';
 import {
   AlertDialog,
@@ -46,6 +46,13 @@ const statusStyles: { [key in SubmissionStatus]: string } = {
   미제출: 'bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20',
 };
 
+const deadlineStatusStyles: { [key in DeadlineStatus]: string } = {
+    기한내: 'bg-green-100 text-green-800 border-green-200',
+    지각: 'bg-red-100 text-red-800 border-red-200',
+    부분지각: 'bg-orange-100 text-orange-800 border-orange-200',
+    미제출: 'bg-gray-100 text-gray-800 border-gray-200',
+};
+
 const fileStatusIcon = (uploaded: boolean) => {
   return uploaded ? (
     <CheckCircle2 className="h-5 w-5 text-green-500" />
@@ -64,17 +71,31 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   };
   
   const getUpdatedAt = (sub: Submission) => {
-    if (sub.status === '미제출' || !sub.updatedAt) return 'N/A';
+    const dateToFormat = sub.lastUploadAt || sub.updatedAt;
+    if (sub.status === '미제출' || !dateToFormat) return 'N/A';
     
     let date;
-    if (typeof sub.updatedAt === 'string') {
-        date = parseISO(sub.updatedAt);
-    } else if (sub.updatedAt && 'toDate' in sub.updatedAt) {
-        date = (sub.updatedAt as any).toDate();
+    if (typeof dateToFormat === 'string') {
+        date = parseISO(dateToFormat);
+    } else if (dateToFormat && 'toDate' in dateToFormat) {
+        date = (dateToFormat as any).toDate();
     } else {
         return 'N/A';
     }
     return format(date, 'PP p', { locale: ko });
+  }
+
+  const getSubmittedAt = (sub: Submission) => {
+    if (!sub.submittedAt) return '-';
+     let date;
+    if (typeof sub.submittedAt === 'string') {
+        date = parseISO(sub.submittedAt);
+    } else if (sub.submittedAt && 'toDate' in sub.submittedAt) {
+        date = (sub.submittedAt as any).toDate();
+    } else {
+        return '-';
+    }
+    return format(date, 'MM-dd HH:mm', { locale: ko });
   }
 
   const handleSendReminder = () => {
@@ -87,43 +108,59 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     });
     setReminderTarget(null);
   };
+  
+  const getDeadlineBadge = (sub: Submission) => {
+    const status = sub.deadlineStatus || '미제출';
+    const styles = deadlineStatusStyles[status] || deadlineStatusStyles['미제출'];
+
+    switch(status) {
+        case '기한내':
+            return <Badge variant="outline" className={styles}><CheckCircle2 className="mr-1 h-3 w-3" />기한내</Badge>;
+        case '지각':
+            return <Badge variant="outline" className={styles}><Clock className="mr-1 h-3 w-3" />D+{sub.daysOverdue} 지각</Badge>;
+        case '부분지각':
+            return <Badge variant="outline" className={styles}><AlertCircle className="mr-1 h-3 w-3" />부분 지각</Badge>;
+        case '미제출':
+        default:
+            return <Badge variant="outline" className={styles}>미제출</Badge>;
+    }
+  }
+
 
   return (
     <>
-      <Card>
-        <CardContent className="p-0">
+      <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[120px]">지점명</TableHead>
-                <TableHead className="w-[80px]">지역</TableHead>
-                {fileTypes.map((type) => (
-                  <TableHead key={type} className="hidden lg:table-cell text-center">{type}</TableHead>
-                ))}
-                <TableHead className="text-center">상태</TableHead>
-                <TableHead className="hidden md:table-cell">최종 수정일</TableHead>
+                <TableHead className="w-[80px] hidden sm:table-cell">지역</TableHead>
+                <TableHead className="text-center">제출상태</TableHead>
+                <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
+                <TableHead className="hidden lg:table-cell">최종 제출시각</TableHead>
                 <TableHead className="text-right">액션</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {submissions.map((sub) => (
-                <React.Fragment key={sub.id}>
-                  <TableRow className="cursor-pointer hover:bg-muted/50" onClick={() => toggleRow(sub.id)}>
-                      <TableCell className="font-medium">{sub.branchName}</TableCell>
-                      <TableCell>{sub.region}</TableCell>
-                      {fileTypes.map((type) => (
-                        <TableCell key={type} className="hidden lg:table-cell text-center">
-                          {fileStatusIcon(sub.files?.[type]?.uploaded ?? false)}
-                        </TableCell>
-                      ))}
+                <Collapsible asChild key={sub.id} open={openRow === sub.id} onOpenChange={() => toggleRow(sub.id)}>
+                  <>
+                    <TableRow className="cursor-pointer hover:bg-muted/50" data-state={openRow === sub.id ? 'open' : 'closed'}>
+                      <CollapsibleTrigger asChild>
+                        <TableCell className="font-medium">{sub.branchName}</TableCell>
+                      </CollapsibleTrigger>
+                      <TableCell className="hidden sm:table-cell">{sub.region}</TableCell>
                       <TableCell className="text-center">
                         <Badge variant="outline" className={statusStyles[sub.status]}>
                           {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
                           {sub.status}
                         </Badge>
                       </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {getUpdatedAt(sub)}
+                      <TableCell className="text-center hidden md:table-cell">
+                        {getDeadlineBadge(sub)}
+                      </TableCell>
+                      <TableCell className="hidden lg:table-cell">
+                        {getSubmittedAt(sub)}
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -152,20 +189,19 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={10} className="p-0 border-none">
-                        <Collapsible open={openRow === sub.id}>
-                          <CollapsibleContent>
+                      <TableCell colSpan={6} className="p-0 border-none">
+                        <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
                                 <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
                                 {sub.status === '미제출' ? (
                                     <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
                                 ) : (
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
                                   {fileTypes.map((type) => {
                                     const file = sub.files?.[type];
                                     return (
                                     <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
-                                      <p className="font-semibold text-sm">{type}</p>
+                                      <p className="font-semibold text-sm truncate">{type}</p>
                                       {file?.uploaded ? (
                                         <>
                                           <p className="text-xs text-muted-foreground truncate" title={file.filename || ''}>{file.filename}</p>
@@ -197,16 +233,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 </div>
                                 )}
                               </div>
-                          </CollapsibleContent>
-                        </Collapsible>
+                        </CollapsibleContent>
                       </TableCell>
                     </TableRow>
-                </React.Fragment>
+                  </>
+              </Collapsible>
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </div>
       <AlertDialog open={!!reminderTarget} onOpenChange={() => setReminderTarget(null)}>
         <AlertDialogContent>
             <AlertDialogHeader>

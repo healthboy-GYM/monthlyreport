@@ -52,25 +52,44 @@ export default function DashboardPage() {
   }, [db, currentMonth]);
   const { data: submissions, loading: submissionsLoading } = useCollection<Submission>(submissionsQuery);
 
-  const { totalBranches, completed, partial, pending } = React.useMemo(() => {
+  const { totalBranches, onTime, late, partial, missing } = React.useMemo(() => {
     if (!branches) {
-      return { totalBranches: 0, completed: 0, partial: 0, pending: 0 };
+      return { totalBranches: 0, onTime: 0, late: 0, partial: 0, missing: 0 };
     }
     const total = branches.length;
     if (!submissions) {
-        return { totalBranches: total, completed: 0, partial: 0, pending: total };
+        return { totalBranches: total, onTime: 0, late: 0, partial: 0, missing: total };
     }
 
-    const completedCount = submissions.filter(s => s.status === '완료').length;
-    const partialCount = submissions.filter(s => s.status === '부분제출').length;
+    let onTimeCount = 0;
+    let lateCount = 0;
+    let partialCount = 0;
+
+    submissions.forEach(s => {
+      if (s.status === '완료') {
+        if (s.deadlineStatus === '기한내') {
+          onTimeCount++;
+        } else if (s.deadlineStatus === '지각') {
+          lateCount++;
+        }
+      } else if (s.status === '부분제출') {
+        partialCount++;
+      }
+    });
+    
     const submittedIds = new Set(submissions.map(s => s.id));
-    const pendingCount = branches.filter(b => !submittedIds.has(b.id)).length;
+    const missingCount = branches.filter(b => !submittedIds.has(b.id)).length;
+    
+    // Add submissions with status '미제출' to missing count
+    const missingSubmissions = submissions.filter(s => s.status === '미제출').length;
+
 
     return {
       totalBranches: total,
-      completed: completedCount,
+      onTime: onTimeCount,
+      late: lateCount,
       partial: partialCount,
-      pending: pendingCount,
+      missing: missingCount + missingSubmissions,
     }
   }, [branches, submissions]);
   
@@ -89,6 +108,7 @@ export default function DashboardPage() {
         branchName: branch.name,
         region: branch.region,
         status: '미제출',
+        deadlineStatus: '미제출',
         submittedAt: null,
         updatedAt: '',
         files: {},
@@ -157,13 +177,16 @@ export default function DashboardPage() {
       branches.forEach((branch) => {
         if (branch.active) {
           const subDocRef = doc(db, 'submissions', monthToStart, 'data', branch.id);
-          const newSubmissionData = {
+          const newSubmissionData: Omit<Submission, 'id' | 'region'> = {
             branchName: branch.name,
-            status: '미제출' as const,
+            status: '미제출',
+            deadlineStatus: '미제출',
+            daysOverdue: 0,
             updatedAt: serverTimestamp(),
             files: initialFiles,
             month: monthToStart,
             submittedAt: null,
+            lastUploadAt: null,
           };
           batch.set(subDocRef, newSubmissionData);
         }
@@ -216,9 +239,10 @@ export default function DashboardPage() {
         <TabsContent value="monthly" className="space-y-4">
           <StatCards 
             total={totalBranches}
-            completed={completed}
+            onTime={onTime}
+            late={late}
             partial={partial}
-            pending={pending}
+            missing={missing}
           />
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-1 items-center gap-2">

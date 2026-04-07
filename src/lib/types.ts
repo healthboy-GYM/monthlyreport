@@ -1,6 +1,14 @@
 import { Timestamp } from "firebase/firestore";
 
-export const fileTypes = ["업무일지", "지출내역서", "급여파일", "지점 총페이롤", "개인페이롤"] as const;
+export const fileTypes = [
+  '사업자·예비비 계좌 거래내역',
+  '급여대장',
+  '업무일지',
+  '지출내역서',
+  '환불 리스트',
+  '미수금 관리 내역',
+  '정산표',
+] as const;
 export type FileType = (typeof fileTypes)[number];
 
 export interface FileEntry {
@@ -17,13 +25,18 @@ export type SubmissionFiles = {
 };
 
 export type SubmissionStatus = "완료" | "부분제출" | "미제출";
+export type DeadlineStatus = "기한내" | "지각" | "부분지각" | "미제출";
+
 
 export interface Submission {
   id: string; // Document ID is branchId
   branchName: string;
   region?: string; // region from Branch
   status: SubmissionStatus;
-  submittedAt: Timestamp | string | null;
+  deadlineStatus?: DeadlineStatus;
+  submittedAt: Timestamp | string | null; // all 7 files uploaded time
+  lastUploadAt?: Timestamp | string | null; // last uploaded file time
+  daysOverdue?: number;
   updatedAt: Timestamp | string;
   files: SubmissionFiles;
   month?: string;
@@ -49,10 +62,17 @@ export interface Admin {
 export interface MonthlyStats {
     id: string; // YYYY-MM
     month: string;
+    deadline: Timestamp | string;
     total: number;
-    completed: number;
-    partial: number;
-    missing: number;
-    completionRate: number;
+    completed: number;         // 7종 모두 제출
+    onTime: number;            // 기한내 제출
+    late: number;              // 지각 제출
+    partial: number;           // 부분제출
+    missing: number;           // 미제출
+    completionRate: number;    // 완료율 0~100
+    onTimeRate: number;        // 기한내 제출율 0~100
+    avgSubmitDay: number;      // 평균 제출일 (1~31)
+    lateSubmissions: string[]; // 지각 제출 지점 목록
+    missingBranches: string[]; // 최종 미제출 지점 목록
     updatedAt: Timestamp | string;
 }
