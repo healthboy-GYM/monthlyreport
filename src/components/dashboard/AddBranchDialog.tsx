@@ -15,14 +15,12 @@ import { Label } from "@/components/ui/label"
 import { PlusCircle } from "lucide-react"
 import { useState } from "react"
 import { useFirestore } from "@/firebase"
-import { collection, addDoc, serverTimestamp } from "firebase/firestore"
+import { collection, addDoc, serverTimestamp, query, where, getDocs } from "firebase/firestore"
 import { useToast } from "@/hooks/use-toast"
 import { Branch } from "@/lib/types"
 
 export function AddBranchDialog() {
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [region, setRegion] = useState('');
   const [open, setOpen] = useState(false);
 
   const db = useFirestore();
@@ -37,35 +35,45 @@ export function AddBranchDialog() {
         })
         return;
     }
-    if (!name || !region || !phone) {
+    if (!name.trim()) {
         toast({
             variant: "destructive",
             title: "입력 오류",
-            description: "모든 필드를 입력해주세요."
+            description: "지점명을 입력해주세요."
         })
         return;
     }
 
     try {
-      const branchData: Omit<Branch, 'id'> = {
-        name,
-        phone,
-        region,
+      const branchesRef = collection(db, "branches");
+      const q = query(branchesRef, where("name", "==", name.trim()));
+      const querySnapshot = await getDocs(q);
+
+      if (!querySnapshot.empty) {
+        toast({
+          variant: "destructive",
+          title: "중복 오류",
+          description: "이미 존재하는 지점명입니다."
+        });
+        return;
+      }
+
+      const branchData = {
+        name: name.trim(),
+        phone: '',
+        region: '',
         active: true,
         createdAt: serverTimestamp() as any,
       };
 
-      await addDoc(collection(db, "branches"), branchData);
+      await addDoc(branchesRef, branchData);
       
       toast({
         title: "성공",
-        description: `'${name}' 지점이 추가되었습니다.`
+        description: `'${name.trim()}' 지점이 추가되었습니다.`
       })
       setOpen(false);
-      // Reset form
       setName('');
-      setPhone('');
-      setRegion('');
 
     } catch (error: any) {
         console.error("Error adding branch: ", error);
@@ -89,7 +97,7 @@ export function AddBranchDialog() {
         <DialogHeader>
           <DialogTitle>신규 지점 추가</DialogTitle>
           <DialogDescription>
-            새로운 지점의 정보를 입력합니다.
+            새로운 지점의 이름을 입력합니다. 상세 정보는 목록에서 수정할 수 있습니다.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
@@ -98,18 +106,6 @@ export function AddBranchDialog() {
               지점명
             </Label>
             <Input id="name" placeholder="예: 강남본점" className="col-span-3" value={name} onChange={e => setName(e.target.value)} />
-          </div>
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="phone" className="text-right">
-              담당자 연락처
-            </Label>
-            <Input id="phone" placeholder="010-1234-5678" className="col-span-3" value={phone} onChange={e => setPhone(e.target.value)}/>
-          </div>
-           <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="region" className="text-right">
-              지역
-            </Label>
-            <Input id="region" placeholder="서울" className="col-span-3" value={region} onChange={e => setRegion(e.target.value)}/>
           </div>
         </div>
         <DialogFooter>
