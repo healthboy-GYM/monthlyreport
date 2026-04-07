@@ -10,21 +10,25 @@ import { useUser } from './auth/use-user';
 import { FirebaseProvider, useFirebase, useFirebaseApp, useFirestore, useAuth } from './provider';
 import { FirebaseClientProvider } from './client-provider';
 
-let app: FirebaseApp;
-let auth: Auth;
-let firestore: Firestore;
-
 function initializeFirebase() {
-  if (getApps().length === 0) {
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    firestore = getFirestore(app);
-  } else {
-    app = getApp();
-    auth = getAuth(app);
-    firestore = getFirestore(app);
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn(
+        'Firebase config is missing or incomplete. Firebase features will be disabled. Please check your .env file.'
+      );
+    }
+    return { app: null, auth: null, firestore: null };
   }
-  return { app, auth, firestore };
+
+  try {
+    const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+    const auth = getAuth(app);
+    const firestore = getFirestore(app);
+    return { app, auth, firestore };
+  } catch (error) {
+    console.error('Firebase initialization failed:', error);
+    return { app: null, auth: null, firestore: null };
+  }
 }
 
 export {
