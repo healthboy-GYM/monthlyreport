@@ -65,7 +65,7 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
       await handleFileSelect(e.dataTransfer.files[0]);
       e.dataTransfer.clearData();
     }
-  }, []);
+  }, [handleFileSelect]);
 
   const handleButtonClick = () => {
     fileInputRef.current?.click();
@@ -84,9 +84,11 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
             </CardTitle>
             <CardDescription className="mt-1 ml-8">{description}</CardDescription>
           </div>
-          <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 text-muted-foreground" onClick={() => setShowGuide(true)}>
-              <Info className="h-4 w-4" />
-          </Button>
+          {guideInfo && (
+            <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 text-muted-foreground" onClick={() => setShowGuide(true)}>
+                <Info className="h-4 w-4" />
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {isUploading ? (
@@ -139,7 +141,8 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
         <GuideDialog
           open={showGuide}
           onOpenChange={setShowGuide}
-          title={fileType}
+          fileType={fileType}
+          fileNumber={fileNumber}
           text={guideInfo.text}
           images={guideInfo.images}
         />
