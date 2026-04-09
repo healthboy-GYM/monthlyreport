@@ -1,11 +1,14 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https } from 'firebase-functions/v2';
+import { https, HttpsError } from 'firebase-functions/v2';
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
 import * as XLSX from 'xlsx';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { sendSms } from './aligo';
 
 // 타입 직접 정의
 type FileType = string;
@@ -114,7 +117,7 @@ async function grantViewerAccess(
         sendNotificationEmail: false,
       });
     } catch (e) {
-      console.log(`권한 부여 건너뜀 (이미 있거나 오류): ${email}`);
+      console.log(`권한 부여 건너뜀 (이미 있거나 오류): ${e}`);
     }
   }
 }
@@ -420,6 +423,9 @@ export const startMonthlySubmission = functions.https.onCall(
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
             files: [],
+            count: 0,
+            required: fileRequirements[type].value,
+            uploaded: false,
             isComplete: false,
             requirement: fileRequirements[type],
         };
@@ -626,5 +632,206 @@ export const analyzeSubmission = https.onCall(
         }
         throw new https.HttpsError('internal', errorMessage);
     }
+  }
+);
+
+
+// --- SMS Functions ---
+
+export const sendSubmitCompleteNotification = onDocumentUpdated(
+  { document: 'submissions/{month}/data/{branchId}',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'] },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after  = event.data?.after.data();
+    if (!before || !after) return;
+    // Trigger only when locked status changes from false to true
+    if (before.locked === after.locked || !after.locked) return;
+
+    const branch = (await db.collection('branches')
+      .doc(event.params.branchId).get()).data();
+    if (!branch?.phone) {
+        console.log(`SMS not sent: Phone number for branch ${branch?.name} not found.`);
+        return;
+    }
+
+    const [year, mon] = event.params.month.split('-');
+    const message = `[헬스보이짐] ${branch.name} ${year}년 ${mon}월 보고서 제출이 완료되었습니다.\n제출 시각: ${new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`;
+    
+    await sendSms(branch.phone, message);
+
+    await db.collection('smsLogs').add({
+      type: 'complete',
+      branchName: branch.name,
+      phone: branch.phone,
+      month: event.params.month,
+      message,
+      sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      success: true,
+      sentBy: 'system'
+    });
+  }
+);
+
+export const sendUnlockNotification = onDocumentUpdated(
+  { document: 'submissions/{month}/data/{branchId}',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'] },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after  = event.data?.after.data();
+    if (!before || !after) return;
+    // Trigger only when locked status changes from true to false
+    if (!before.locked || after.locked) return;
+    
+    const branch = (await db.collection('branches')
+      .doc(event.params.branchId).get()).data();
+    if (!branch?.phone) {
+        console.log(`SMS not sent: Phone number for branch ${branch?.name} not found.`);
+        return;
+    }
+
+    const [year, mon] = event.params.month.split('-');
+    const message = `[헬스보이짐] ${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+    
+    await sendSms(branch.phone, message);
+
+    await db.collection('smsLogs').add({
+      type: 'unlock',
+      branchName: branch.name,
+      phone: branch.phone,
+      month: event.params.month,
+      message,
+      sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      success: true,
+      sentBy: 'system'
+    });
+  }
+);
+
+export const sendDeadlineReminder = onSchedule(
+  {
+    schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
+    timeZone: 'Asia/Seoul',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+  },
+  async () => {
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    const day = now.getDate();
+    const dLabel = day === 14 ? 'D-3' : day === 16 ? 'D-1' : '오늘 자정 마감';
+
+    const snap = await db
+      .collection('submissions').doc(month)
+      .collection('data')
+      .where('status', '!=', '완료')
+      .get();
+    
+    const message = `[헬스보이짐] 보고서 마감 알림 (${dLabel})\n마감: ${month.replace('-','년 ')}월 17일 자정\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+
+    for (const doc of snap.docs) {
+      const branch = (await db.collection('branches').doc(doc.id).get()).data();
+      if (!branch?.phone) continue;
+
+      const fullMessage = `[헬스보이짐] ${branch.name} 보고서 마감 알림 (${dLabel})\n마감: ${month.replace('-','년 ')}월 17일 자정\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+      await sendSms(branch.phone, fullMessage);
+      
+      await db.collection('smsLogs').add({
+        type: 'reminder', branchName: branch.name, phone: branch.phone,
+        month: month, message: fullMessage, sentAt: admin.firestore.FieldValue.serverTimestamp(),
+        success: true, sentBy: 'system'
+      });
+
+      await new Promise(r => setTimeout(r, 200)); // Rate limit
+    }
+  }
+);
+
+
+export const sendOverdueNotification = onSchedule(
+  {
+    schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
+    timeZone: 'Asia/Seoul',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+  },
+  async () => {
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+
+    const snap = await db
+      .collection('submissions').doc(month)
+      .collection('data')
+      .where('status', '==', '미제출')
+      .get();
+
+    for (const doc of snap.docs) {
+      const branch = (await db.collection('branches').doc(doc.id).get()).data();
+      if (!branch?.phone) continue;
+
+      const message = `[헬스보이짐] ${branch.name} 보고서 마감 초과\n${month.replace('-','년 ')}월 보고서가 미제출입니다.\n즉시 제출 후 본사에 연락해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+      await sendSms(branch.phone, message);
+      
+      await db.collection('smsLogs').add({
+        type: 'overdue', branchName: branch.name, phone: branch.phone,
+        month: month, message: message, sentAt: admin.firestore.FieldValue.serverTimestamp(),
+        success: true, sentBy: 'system'
+      });
+
+      await new Promise(r => setTimeout(r, 200)); // Rate limit
+    }
+  }
+);
+
+export const sendManualSms = https.onCall(
+  {
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
+  async (request) => {
+    // 관리자 권한 확인
+    if (!request.auth?.uid) {
+      throw new HttpsError('unauthenticated', '로그인 필요');
+    }
+    const adminDoc = await db.collection('admins')
+      .doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new HttpsError('permission-denied', '관리자만 발송 가능');
+    }
+
+    const { branchId, message, month } = request.data;
+    if (!message?.trim()) {
+      throw new HttpsError('invalid-argument', '메시지를 입력해 주세요');
+    }
+
+    // 지점 정보 조회
+    const branchDoc = await db.collection('branches').doc(branchId).get();
+    const branch = branchDoc.data();
+    if (!branch?.phone) {
+      throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
+    }
+
+    // SMS 발송
+    await sendSms(branch.phone, message);
+
+    // 발송 이력 저장
+    const adminData = adminDoc.data();
+    await db.collection('smsLogs').add({
+      type     : 'manual',
+      branchId,
+      branchName: branch.name,
+      phone    : branch.phone,
+      month,
+      message,
+      sentAt   : admin.firestore.FieldValue.serverTimestamp(),
+      success  : true,
+      sentBy   : adminData?.name || adminData?.email || '관리자',
+    });
+
+    return { success: true };
   }
 );

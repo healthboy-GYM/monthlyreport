@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight } from 'lucide-react';
-import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, RemindLog, FileType } from '@/lib/types';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquare } from 'lucide-react';
+import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import {
@@ -34,11 +34,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore } from '@/firebase';
-import { doc, updateDoc, serverTimestamp, addDoc, collection } from 'firebase/firestore';
+import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { Separator } from '../ui/separator';
 import { FinancialSummary } from './FinancialSummary';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { SendSmsDialog } from './SendSmsDialog';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -71,9 +72,10 @@ const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number,
 
 export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
-  const [reminderTarget, setReminderTarget] = useState<Submission | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
   const [lockTarget, setLockTarget] = useState<Submission | null>(null);
+  const [smsTarget, setSmsTarget] = useState<Submission | null>(null);
+
   const { toast } = useToast();
   const db = useFirestore();
   const { user: adminUser } = useUser();
@@ -96,17 +98,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     return format(date, 'MM-dd HH:mm', { locale: ko });
   }
 
-  const handleSendReminder = () => {
-    if (!reminderTarget) return;
-    // In the future, this will trigger a cloud function.
-    console.log("Sending reminder to:", reminderTarget.branchName);
-    toast({
-        title: "기능 준비 중",
-        description: `${reminderTarget.branchName}에 리마인드 알림을 보내는 기능은 현재 개발 중입니다.`,
-    });
-    setReminderTarget(null);
-  };
-
   const handleUnlockSubmission = async () => {
     if (!unlockTarget || !db || !adminUser) return;
 
@@ -118,17 +109,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             unlockedAt: serverTimestamp(),
             unlockedBy: adminUser.displayName || adminUser.email,
         });
-
-        // 잠금 해제 이력을 별도 컬렉션에 기록할 수 있습니다.
-        const logData: Omit<RemindLog, 'id'> = {
-            branchId: unlockTarget.id,
-            branchName: unlockTarget.branchName,
-            month: unlockTarget.month!,
-            type: '잠금해제',
-            messageContent: `관리자(${adminUser.displayName || adminUser.email})가 제출을 잠금 해제했습니다.`,
-            sentAt: serverTimestamp(),
-        };
-        await addDoc(collection(db, 'remindLogs'), logData);
 
         toast({
             title: "잠금 해제 완료",
@@ -345,14 +325,13 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                               <span>파일 전체 다운로드</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              disabled={sub.status === '완료'}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setReminderTarget(sub);
+                                setSmsTarget(sub);
                               }}
                             >
-                              <Send className="mr-2 h-4 w-4" />
-                              <span>리마인드 발송</span>
+                              <MessageSquare className="mr-2 h-4 w-4" />
+                              <span>수동 SMS 발송</span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -363,11 +342,8 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
-                                <div className="flex justify-between items-center mb-3">
-                                    <h4 className="font-semibold text-base">{sub.branchName} 제출 상세</h4>
-                                </div>
                                 {sub.status === '미제출' ? (
-                                    <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
+                                    <p className="text-muted-foreground text-sm py-4 text-center">해당 월의 제출 내역이 없습니다.</p>
                                 ) : (
                                 <>
                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -413,20 +389,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             </TableBody>
           </Table>
       </div>
-      <AlertDialog open={!!reminderTarget} onOpenChange={() => setReminderTarget(null)}>
-        <AlertDialogContent>
-            <AlertDialogHeader>
-                <AlertDialogTitle>{reminderTarget?.branchName}에 리마인드를 보내시겠습니까?</AlertDialogTitle>
-                <AlertDialogDescription>
-                    해당 지점 담당자에게 보고서 제출 독려 알림톡이 즉시 발송됩니다.
-                </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handleSendReminder}>확인 및 발송</AlertDialogAction>
-            </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      
+      {smsTarget && (
+        <SendSmsDialog 
+          submission={smsTarget}
+          open={!!smsTarget}
+          onOpenChange={() => setSmsTarget(null)}
+        />
+      )}
+
       <AlertDialog open={!!unlockTarget} onOpenChange={() => setUnlockTarget(null)}>
         <AlertDialogContent>
             <AlertDialogHeader>

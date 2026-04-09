@@ -104,3 +104,16 @@ export interface RemindLog {
   type: RemindLogType;
   messageContent: string;
 }
+
+export interface SmsLog {
+  id?: string;
+  type: 'complete' | 'reminder' | 'overdue' | 'unlock' | 'manual';
+  branchId?: string;
+  branchName: string;
+  phone: string;
+  month?: string;
+  message: string;
+  sentAt: Timestamp | string;
+  success: boolean;
+  sentBy: string; // 'system' or admin name/email
+}

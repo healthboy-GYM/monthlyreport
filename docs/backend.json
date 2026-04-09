@@ -102,6 +102,22 @@
         "messageContent": { "type": "string" }
       },
       "required": ["branchId", "branchName", "sentAt", "month", "type"]
+    },
+     "SmsLog": {
+      "title": "Sms Log",
+      "description": "A log of SMS notifications sent.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["complete", "reminder", "overdue", "unlock", "manual"] },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "phone": { "type": "string" },
+        "message": { "type": "string" },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "success": { "type": "boolean" },
+        "sentBy": { "type": "string" }
+      },
+      "required": ["type", "branchName", "phone", "sentAt", "success", "sentBy"]
     }
   },
   "auth": {
@@ -127,6 +143,10 @@
     "/remindLogs/{docId}": {
       "schema": { "$ref": "#/backend/entities/RemindLog" },
       "description": "Logs for reminder notifications."
+    },
+    "/smsLogs/{docId}": {
+      "schema": { "$ref": "#/backend/entities/SmsLog" },
+      "description": "Logs for SMS notifications sent to branches via Aligo."
     }
   }
 }

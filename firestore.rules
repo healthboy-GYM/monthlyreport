@@ -39,5 +39,10 @@ service cloud.firestore {
     match /remindLogs/{docId} {
       allow read, write: if isAdmin();
     }
+
+    // SMS logs: Readable by admins, writable only by backend/admins.
+    match /smsLogs/{docId} {
+        allow read, write: if isAdmin();
+    }
   }
 }
