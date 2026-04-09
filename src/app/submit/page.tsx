@@ -100,15 +100,16 @@ export default function SubmitPage() {
 
     let uploadSuccess = true;
     for (const file of newFiles) {
-        const currentFiles = files[fileType]?.files || [];
-        const index = currentFiles.length;
-        const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${index}_${file.name}`;
+        const currentFilesForType = files[fileType]?.files || [];
+        const index = currentFilesForType.length;
+        const indexedFilename = `${index}_${file.name}`;
+        const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${indexedFilename}`;
         
         try {
             const downloadURL = await uploadFile(file, filePath);
             
             const newFileEntry: UploadedFile = {
-                filename: file.name,
+                filename: indexedFilename,
                 storageUrl: downloadURL,
                 uploadedAt: new Date().toISOString(),
             };

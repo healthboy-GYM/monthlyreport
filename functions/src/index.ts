@@ -5,7 +5,7 @@ import { Readable } from 'stream';
 // 타입 직접 정의
 type FileType = string;
 type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
-type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; }>;
+type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: { type: string; value: number }; }>;
 type FileCategory = "accounting" | "worklog";
 
 
@@ -14,7 +14,7 @@ const db = admin.firestore();
 const storage = admin.storage();
 
 // This must be kept in sync with the frontend version
-const fileTypes: readonly FileType[] = fileTypes;
+const fileTypes: readonly FileType[] = ["사업자·예비비 계좌 거래내역","급여대장","업무일지","지출내역서","환불 리스트","미수금 관리 내역","정산표"];
 
 const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number }> = {
   '사업자·예비비 계좌 거래내역': { type: 'min', value: 2 },
@@ -238,7 +238,6 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     console.log(`Drive 업로드 완료: ${driveUrl}`);
     
     const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
-    const storageUrl = `gs://${event.data.bucket}/${filePath}`;
     const now = new Date();
 
     await db.runTransaction(async (transaction) => {
@@ -257,10 +256,10 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
             return;
         }
 
-        const fileIndex = category.files.findIndex(f => f.storageUrl.endsWith(filePath));
+        const fileIndex = category.files.findIndex(f => f.filename === indexedFilename);
         
         if (fileIndex === -1) {
-            console.warn(`File with storageUrl ending in ${filePath} not found in Firestore. It might have been uploaded by a client that failed to write to Firestore.`);
+            console.warn(`File with filename '${indexedFilename}' not found in Firestore for path '${filePath}'. It might have been uploaded by a client that failed to write to Firestore, or there's a name mismatch.`);
             return;
         }
 
@@ -383,6 +382,9 @@ export const startMonthlySubmission = functions.https.onCall(
     const initialFiles: SubmissionFiles = {};
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
+            count: 0,
+            required: fileRequirements[type].value,
+            uploaded: false,
             files: [],
             isComplete: false,
             requirement: fileRequirements[type],
