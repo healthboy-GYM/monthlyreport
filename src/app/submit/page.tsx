@@ -71,12 +71,16 @@ export default function SubmitPage() {
 
   useEffect(() => {
     if (submissionData) {
-      // Merge server data with a complete initial state to prevent undefined errors
       const newFilesState = createInitialFilesState();
       for (const type of fileTypes) {
-          if (submissionData.files?.[type]) {
-              newFilesState[type] = submissionData.files[type];
-          }
+        const serverCategory = submissionData.files?.[type];
+        if (serverCategory) {
+          newFilesState[type] = {
+            ...newFilesState[type]!,
+            ...serverCategory,
+            files: serverCategory.files || [],
+          };
+        }
       }
       setFiles(newFilesState);
 
@@ -86,7 +90,6 @@ export default function SubmitPage() {
         setIsSubmitted(false);
       }
     } else {
-      // If no submission data, ensure the state is reset to the initial structure
       setFiles(createInitialFilesState());
       setIsSubmitted(false);
     }
@@ -149,7 +152,7 @@ export default function SubmitPage() {
                 for (const type of fileTypes) {
                     const category = updatedStateWithCompletion[type];
                     if (category) {
-                        category.isComplete = checkRequirement(type, category.files.length);
+                        category.isComplete = checkRequirement(type, (category.files ?? []).length);
                     }
                 }
                 return updatedStateWithCompletion;
