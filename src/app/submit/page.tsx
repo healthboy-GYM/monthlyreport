@@ -74,13 +74,15 @@ export default function SubmitPage() {
       const newFilesState = createInitialFilesState();
       for (const type of fileTypes) {
         const serverCategory = submissionData.files?.[type];
-        if (serverCategory) {
-          newFilesState[type] = {
-            ...newFilesState[type]!,
-            ...serverCategory,
-            files: serverCategory.files || [],
-          };
-        }
+        const currentFiles = serverCategory?.files || [];
+        const isComplete = checkRequirement(type, currentFiles.length);
+
+        newFilesState[type] = {
+          ...newFilesState[type]!,
+          ...serverCategory,
+          files: currentFiles,
+          isComplete: isComplete,
+        };
       }
       setFiles(newFilesState);
 
@@ -133,31 +135,28 @@ export default function SubmitPage() {
                 lastUploadAt: serverTimestamp(),
             });
 
-            // Optimistically update local state for immediate UI feedback.
-            // This is complex because a cloud function also updates the document.
-            // We'll rely on the useDoc listener for the final state, but give a hint.
+            // Optimistic update for immediate UI feedback.
             setFiles(prev => {
                 const newState = { ...prev };
-                const currentCategory = newState[fileType];
-                if (currentCategory) {
-                    const newCategoryFiles = [...(currentCategory.files || []), newFileEntry];
-                    newState[fileType] = {
-                        ...currentCategory,
-                        files: newCategoryFiles,
-                        isComplete: checkRequirement(fileType, newCategoryFiles.length),
-                    };
-                }
-                 // Re-evaluate completion for all categories
-                const updatedStateWithCompletion = { ...newState };
-                for (const type of fileTypes) {
-                    const category = updatedStateWithCompletion[type];
-                    if (category) {
-                        category.isComplete = checkRequirement(type, (category.files ?? []).length);
-                    }
-                }
-                return updatedStateWithCompletion;
-            });
+                
+                // Add the new file to the correct category
+                const category = newState[fileType];
+                const newFileList = [...(category?.files || []), newFileEntry];
+                newState[fileType] = {
+                    ...category!,
+                    files: newFileList,
+                    isComplete: checkRequirement(fileType, newFileList.length)
+                };
 
+                // Re-evaluate completion status for all categories to update overall progress
+                const finalState = { ...newState };
+                fileTypes.forEach(type => {
+                    const cat = finalState[type]!;
+                    cat.isComplete = checkRequirement(type, (cat.files || []).length);
+                });
+                
+                return finalState;
+            });
 
             toast({ title: `${fileType} 파일 추가 성공!`, description: file.name });
         } catch (error) {
