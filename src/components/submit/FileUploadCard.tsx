@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { FileEntry, FileType } from '@/lib/types';
-import { UploadCloud, FileCheck, Info, Loader2, RefreshCw } from 'lucide-react';
+import { FileCategory, FileType, UploadedFile } from '@/lib/types';
+import { UploadCloud, FileText, Info, Loader2, Plus, Check, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
@@ -20,13 +20,14 @@ interface FileUploadCardProps {
   fileType: FileType;
   description: string;
   fileNumber: number;
-  fileData?: FileEntry;
-  onFileUpload: (file: File) => Promise<void>;
+  categoryData?: FileCategory;
+  requirement: { type: 'min' | 'exact', value: number, description: string };
+  onFileUpload: (files: File[]) => Promise<void>;
 }
 
 const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
 
-export function FileUploadCard({ fileType, description, fileNumber, fileData, onFileUpload }: FileUploadCardProps) {
+export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -34,11 +35,11 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
 
   const guideInfo = guides[fileType];
 
-  const handleFileSelect = async (file: File | null) => {
-    if (file) {
+  const handleFileSelect = async (files: FileList | null) => {
+    if (files && files.length > 0) {
       setIsUploading(true);
       try {
-        await onFileUpload(file);
+        await onFileUpload(Array.from(files));
       } finally {
         setIsUploading(false);
       }
@@ -67,7 +68,7 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
     e.stopPropagation();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await handleFileSelect(e.dataTransfer.files[0]);
+      await handleFileSelect(e.dataTransfer.files);
       e.dataTransfer.clearData();
     }
   }, [handleFileSelect]);
@@ -76,75 +77,95 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
     fileInputRef.current?.click();
   }
 
+  const isComplete = categoryData?.isComplete ?? false;
+  const fileCount = categoryData?.files?.length ?? 0;
+
   return (
     <>
-      <Card className="shadow-sm transition-all hover:shadow-md">
+      <Card 
+        className={cn(
+          "shadow-sm transition-all hover:shadow-md",
+          !isComplete && 'border-destructive/50 ring-2 ring-destructive/20'
+        )}
+      >
         <CardHeader className="flex flex-row items-start justify-between">
           <div>
-            <CardTitle className="flex items-center gap-2">
-              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-primary text-primary-foreground font-bold text-sm">
+            <CardTitle className="flex items-center gap-3">
+              <span className={cn("flex items-center justify-center h-7 w-7 rounded-full bg-primary text-primary-foreground font-bold text-sm flex-shrink-0", !isComplete && "bg-destructive")}>
                 {fileNumber}
               </span>
-              {fileType}
+              <span className={cn(!isComplete && "text-destructive")}>{fileType}</span>
             </CardTitle>
-            <CardDescription className="mt-1 ml-8">{description}</CardDescription>
+            <CardDescription className="mt-1 ml-10">{description}</CardDescription>
           </div>
-          {guideInfo && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 text-primary hover:bg-primary/10" onClick={() => setShowGuide(true)}>
-                    <Info className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                  <p>작성 가이드 보기</p>
-              </TooltipContent>
-            </Tooltip>
-          )}
+          <div className="flex items-center gap-1">
+             <div className={cn("flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap mr-2", isComplete ? 'text-green-600' : 'text-destructive')}>
+                {isComplete ? <Check size={18}/> : <X size={18}/>}
+                <span>{fileCount} / {requirement.description}</span>
+             </div>
+            {guideInfo && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0 text-primary hover:bg-primary/10" onClick={() => setShowGuide(true)}>
+                      <Info className="h-5 w-5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                    <p>작성 가이드 보기</p>
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
-          {isUploading ? (
-            <div className="flex flex-col items-center justify-center gap-2 text-primary p-8 rounded-lg border-2 border-dashed">
-              <Loader2 className="h-8 w-8 animate-spin" />
-              <p className="font-semibold">업로드 중...</p>
-            </div>
-          ) : fileData?.uploaded ? (
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between p-4 rounded-lg bg-green-50 dark:bg-green-900/50 border border-green-200 dark:border-green-800">
-              <div className="flex items-center gap-3 overflow-hidden">
-                <FileCheck className="h-6 w-6 text-success flex-shrink-0" />
-                <div className="overflow-hidden">
-                  <p className="font-semibold text-green-800 dark:text-green-200 truncate" title={fileData.filename || ''}>{fileData.filename}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {fileData.uploadedAt ? format(parseISO(fileData.uploadedAt), 'yyyy-MM-dd HH:mm') : ''} 업로드
-                  </p>
-                </div>
+          <div className="space-y-3">
+            {fileCount > 0 && (
+              <div className="space-y-2">
+                {categoryData?.files.map((file, i) => (
+                  <div key={i} className="flex items-center justify-between p-2.5 rounded-md bg-muted/70 border">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
+                      <div className="flex flex-col overflow-hidden">
+                        <span className="font-medium text-sm truncate" title={file.filename}>{file.filename}</span>
+                        <span className="text-xs text-muted-foreground">
+                            {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : file.uploadedAt.toDate(), 'yyyy-MM-dd HH:mm') : ''}
+                        </span>
+                      </div>
+                    </div>
+                    {/* Delete button can be added here if needed */}
+                  </div>
+                ))}
               </div>
-              <Button variant="outline" size="sm" className="mt-2 md:mt-0 flex-shrink-0" onClick={handleButtonClick}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                재업로드
-              </Button>
-            </div>
-          ) : (
+            )}
+            
             <div
-              className={cn("flex flex-col items-center justify-center p-8 rounded-lg border-2 border-dashed cursor-pointer transition-colors",
+              className={cn("flex flex-col items-center justify-center p-6 rounded-lg border-2 border-dashed cursor-pointer transition-colors",
                   isDragging ? "border-primary bg-primary/10" : "border-gray-300 dark:border-gray-700 hover:border-primary/50"
               )}
-              onDragEnter={onDragEnter}
-              onDragLeave={onDragLeave}
-              onDragOver={onDrop}
-              onDrop={onDrop}
+              onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={onDrop} onDrop={onDrop}
               onClick={handleButtonClick}
             >
-              <UploadCloud className="h-8 w-8 text-gray-400" />
-              <p className="mt-2 font-semibold">파일을 클릭하거나 드래그하여 업로드</p>
-              <p className="text-xs text-muted-foreground">{allowedFileTypes} 허용</p>
+              {isUploading ? (
+                <>
+                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                  <p className="mt-2 font-semibold">업로드 중...</p>
+                </>
+              ) : (
+                <>
+                  <UploadCloud className="h-8 w-8 text-gray-400" />
+                  <p className="mt-2 font-semibold">파일을 클릭하거나 드래그하여 추가</p>
+                  <p className="text-xs text-muted-foreground">{allowedFileTypes} 허용 (여러 파일 선택 가능)</p>
+                </>
+              )}
             </div>
-          )}
+
+          </div>
           <input
             type="file"
             ref={fileInputRef}
             className="hidden"
-            onChange={async (e) => await handleFileSelect(e.target.files ? e.target.files[0] : null)}
+            multiple
+            onChange={(e) => handleFileSelect(e.target.files)}
             accept={allowedFileTypes}
           />
         </CardContent>

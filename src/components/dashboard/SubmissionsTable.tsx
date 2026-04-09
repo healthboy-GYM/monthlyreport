@@ -1,4 +1,3 @@
-
 'use client';
 
 import React, { useState } from 'react';
@@ -12,8 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock } from 'lucide-react';
-import { Submission, fileTypes, SubmissionStatus, DeadlineStatus } from '@/lib/types';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText } from 'lucide-react';
+import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import {
@@ -54,13 +53,6 @@ const deadlineStatusStyles: { [key in DeadlineStatus]: string } = {
     미제출: 'bg-gray-100 text-gray-800 border-gray-200',
 };
 
-const fileStatusIcon = (uploaded: boolean) => {
-  return uploaded ? (
-    <CheckCircle2 className="h-5 w-5 text-green-500" />
-  ) : (
-    <XCircle className="h-5 w-5 text-red-500" />
-  );
-};
 
 export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -127,6 +119,32 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     }
   }
 
+  const renderFile = (file: UploadedFile, fileType: FileType, index: number) => (
+    <div key={index} className="flex items-center gap-3 p-2 rounded-md bg-muted/50 border overflow-hidden">
+        <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
+        <div className="flex-grow overflow-hidden">
+            <p className="text-sm font-medium truncate" title={file.filename}>{file.filename}</p>
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+                {file.storageUrl && 
+                    <Button asChild variant="link" size="sm" className="h-auto p-0">
+                    <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
+                    </Button>
+                }
+                {file.driveUrl && 
+                    <Button asChild variant="link" size="sm" className="h-auto p-0 text-blue-600">
+                    <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
+                        Drive 보기 <ExternalLink className="h-3 w-3"/>
+                    </a>
+                    </Button>
+                }
+                {fileType === '업무일지' && file.storageUrl && (
+                    <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
+                )}
+            </div>
+        </div>
+    </div>
+  )
+
 
   return (
     <>
@@ -191,40 +209,28 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
-                                <h4 className="font-semibold mb-2">{sub.branchName} 제출 상세</h4>
+                                <h4 className="font-semibold mb-3 text-base">{sub.branchName} 제출 상세</h4>
                                 {sub.status === '미제출' ? (
                                     <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
                                 ) : (
-                                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                   {fileTypes.map((type) => {
-                                    const file = sub.files?.[type];
+                                    const category = sub.files?.[type];
+                                    const files = category?.files || [];
+                                    const isComplete = category?.isComplete;
+                                    
                                     return (
-                                    <div key={type} className={`p-3 rounded-lg ${file?.uploaded ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
-                                      <p className="font-semibold text-sm truncate">{type}</p>
-                                      {file?.uploaded ? (
-                                        <>
-                                          <p className="text-xs text-muted-foreground truncate" title={file.filename || ''}>{file.filename}</p>
-                                          <p className="text-xs text-muted-foreground">{file.uploadedAt ? format(parseISO(file.uploadedAt), 'yy-MM-dd HH:mm') : ''}</p>
-                                          <div className="flex items-center gap-2 mt-2 flex-wrap">
-                                            {file.storageUrl && 
-                                              <Button asChild variant="link" size="sm" className="h-auto p-0">
-                                                <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
-                                              </Button>
-                                            }
-                                            {file.driveUrl && 
-                                              <Button asChild variant="link" size="sm" className="h-auto p-0 text-blue-600">
-                                                <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
-                                                  Drive 보기 <ExternalLink className="h-3 w-3"/>
-                                                </a>
-                                              </Button>
-                                            }
-                                            {type === '업무일지' && file.storageUrl && (
-                                                <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
-                                            )}
-                                          </div>
-                                        </>
+                                    <div key={type} className={`p-3 rounded-lg flex flex-col gap-2 ${isComplete ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
+                                      <div className="flex items-center gap-2">
+                                        {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
+                                        <p className="font-semibold text-sm truncate">{type}</p>
+                                      </div>
+                                      {files.length > 0 ? (
+                                        <div className="flex flex-col gap-2 pl-1">
+                                            {files.map((file, i) => renderFile(file, type, i))}
+                                        </div>
                                       ) : (
-                                        <p className="text-xs text-destructive mt-1">미제출</p>
+                                        <p className="text-xs text-destructive mt-1 pl-7">미제출</p>
                                       )}
                                     </div>
                                     )

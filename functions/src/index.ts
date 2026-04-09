@@ -1,33 +1,36 @@
-// functions/src/index.ts
-// Firebase Storage → Google Drive 자동 동기화 Cloud Function
-//
-// 설치 필요 패키지:
-// cd functions
-// npm install googleapis @google-cloud/storage
-
 import * as functions from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
+import { FileType, SubmissionFiles, fileTypes as appFileTypes, UploadedFile, FileCategory } from '../../src/lib/types';
+
 
 admin.initializeApp();
-const db      = admin.firestore();
+const db = admin.firestore();
 const storage = admin.storage();
 
-// ──────────────────────────────────────────
-//  파일 분류 규칙
-//  업무일지 → 업무일지 폴더
-//  나머지 6종 → 회계자료 폴더
-// ──────────────────────────────────────────
-const FILE_TYPES = [
-  '사업자·예비비 계좌 거래내역',
-  '급여대장',
-  '업무일지',
-  '지출내역서',
-  '환불 리스트',
-  '미수금 관리 내역',
-  '정산표',
-];
+// This must be kept in sync with the frontend version
+const fileTypes: readonly FileType[] = appFileTypes;
+
+const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number }> = {
+  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2 },
+  '급여대장': { type: 'exact', value: 3 },
+  '업무일지': { type: 'exact', value: 1 },
+  '지출내역서': { type: 'exact', value: 1 },
+  '환불 리스트': { type: 'exact', value: 1 },
+  '미수금 관리 내역': { type: 'exact', value: 1 },
+  '정산표': { type: 'exact', value: 1 },
+};
+
+const checkRequirement = (fileType: FileType, count: number): boolean => {
+    const req = fileRequirements[fileType];
+    if (!req) return false;
+    if (req.type === 'min') {
+        return count >= req.value;
+    }
+    return count === req.value;
+};
+
 
 const DEADLINE_DAY = 17; // 매월 17일 자정
 
@@ -35,9 +38,6 @@ function getDriveFolder(fileType: string): 'accounting' | 'worklog' {
   return fileType === '업무일지' ? 'worklog' : 'accounting';
 }
 
-// ──────────────────────────────────────────
-//  Google Drive 인증 (Service Account)
-// ──────────────────────────────────────────
 async function getDriveClient() {
   const keyBase64 = process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY;
   if (!keyBase64) throw new Error('GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY 환경변수가 없습니다.');
@@ -54,17 +54,17 @@ async function getDriveClient() {
   return google.drive({ version: 'v3', auth });
 }
 
-// ──────────────────────────────────────────
-//  Drive 폴더 찾기 또는 생성
-// ──────────────────────────────────────────
 async function getOrCreateFolder(
   drive: any,
   name: string,
   parentId: string
-): Promise<string> {
-  // 기존 폴더 검색
+): Promise<string | null> {
+    if (!name) {
+        console.error("Folder name cannot be empty. ParentID:", parentId);
+        return null;
+    }
   const res = await drive.files.list({
-    q: `name='${name}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
+    q: `name='${name.replace(/'/g, "\\'")}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
     fields: 'files(id, name)',
   });
 
@@ -72,7 +72,6 @@ async function getOrCreateFolder(
     return res.data.files[0].id;
   }
 
-  // 없으면 새로 생성
   const folder = await drive.files.create({
     requestBody: {
       name,
@@ -85,9 +84,6 @@ async function getOrCreateFolder(
   return folder.data.id;
 }
 
-// ──────────────────────────────────────────
-//  Drive 폴더에 권한 부여
-// ──────────────────────────────────────────
 async function grantViewerAccess(
   drive: any,
   folderId: string,
@@ -106,15 +102,11 @@ async function grantViewerAccess(
         sendNotificationEmail: false,
       });
     } catch (e) {
-      // 이미 권한 있는 경우 오류 무시
       console.log(`권한 부여 건너뜀 (이미 있거나 오류): ${email}`);
     }
   }
 }
 
-// ──────────────────────────────────────────
-//  마감 상태 계산
-// ──────────────────────────────────────────
 function calcDeadlineStatus(
   status: string,
   lastUploadAt: Date,
@@ -142,10 +134,6 @@ function calcDeadlineStatus(
   }
 }
 
-// ──────────────────────────────────────────
-//  메인 Cloud Function
-//  Firebase Storage 파일 업로드 감지 → Drive 복사
-// ──────────────────────────────────────────
 export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
   {
     secrets: [
@@ -156,86 +144,82 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     ],
   },
   async (event) => {
-    const filePath = event.data.name; // 전체 경로
+    const filePath = event.data.name;
     if (!filePath) return;
 
-    // 경로 파싱: submissions/{month}/{branchId}/{fileType}/{fileName}
     const parts = filePath.split('/');
-    if (parts.length < 5 || parts[0] !== 'submissions') {
-      console.log(`처리 대상 아님: ${filePath}`);
+    if (parts.length < 4 || parts[0] !== 'submissions') {
+      console.log(`처리 대상 아님 (경로 구조 오류): ${filePath}`);
       return;
     }
 
-    const [, month, branchId, fileType, fileName] = parts;
+    const [, month, branchId, fileType, indexedFilename] = parts;
 
-    if (!FILE_TYPES.includes(fileType)) {
+    if (!fileTypes.includes(fileType as FileType)) {
       console.log(`알 수 없는 파일 종류: ${fileType}`);
       return;
     }
 
-    console.log(`처리 시작: ${month} / ${branchId} / ${fileType} / ${fileName}`);
+    console.log(`처리 시작: ${month} / ${branchId} / ${fileType} / ${indexedFilename}`);
 
-    // ① 지점명 조회
     let branchName: string;
     try {
-      const branchDoc = await db.collection('branches').doc(branchId).get();
-      if (!branchDoc.exists) {
-        console.error(`지점 없음: ${branchId}`);
-        return;
-      }
-      branchName = branchDoc.data()!.name as string;
-    } catch (error) {
-        const serviceAccountEmail = `service-${process.env.GCP_PROJECT}@gcp-sa-cloudfunctions.iam.gserviceaccount.com`;
-        const computeServiceAccount = `${process.env.GCP_PROJECT}-compute@developer.gserviceaccount.com`;
-        console.error('Firestore에서 지점 정보 조회 실패. IAM 권한을 확인하세요.', error);
-        console.error(`권한 문제일 가능성이 높습니다. Google Cloud IAM 페이지에서 다음 서비스 계정에 'Cloud Datastore 사용자' 역할이 부여되었는지 확인해주세요: ${computeServiceAccount} 또는 ${serviceAccountEmail}`);
+        const branchDoc = await db.collection('branches').doc(branchId).get();
+        if (!branchDoc.exists) {
+            console.error(`지점 없음: ${branchId}`);
+            return;
+        }
+        branchName = branchDoc.data()!.name as string;
+    } catch (error: any) {
+        console.error(`Firestore에서 지점 정보 조회 실패. IAM 권한을 확인하세요. serviceAccount에 'Cloud Datastore 사용자' 역할이 필요할 수 있습니다.`, error.message);
         return;
     }
 
-
-    // ② Storage에서 파일 다운로드
     const bucket = storage.bucket(event.data.bucket);
-    const file   = bucket.file(filePath);
+    const file = bucket.file(filePath);
     const [fileBuffer] = await file.download();
 
-    // ③ Drive 클라이언트
     const drive = await getDriveClient();
     const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!;
 
-    // ④ 폴더 구조 생성: root → YYYY → YYYY-MM → (회계자료|업무일지) → 지점명
     const [yearStr] = month.split('-');
-    const yearFolderId    = await getOrCreateFolder(drive, yearStr, rootFolderId);
-    const monthFolderId   = await getOrCreateFolder(drive, month, yearFolderId);
+    const yearFolderId = await getOrCreateFolder(drive, yearStr, rootFolderId);
+    if (!yearFolderId) return;
+    const monthFolderId = await getOrCreateFolder(drive, month, yearFolderId);
+    if (!monthFolderId) return;
 
-    const folderType      = getDriveFolder(fileType);
-    const folderName      = folderType === 'accounting' ? '회계자료' : '업무일지';
-    const typeFolderId    = await getOrCreateFolder(drive, folderName, monthFolderId);
+    const folderType = getDriveFolder(fileType);
+    const folderName = folderType === 'accounting' ? '회계자료' : '업무일지';
+    const typeFolderId = await getOrCreateFolder(drive, folderName, monthFolderId);
+    if (!typeFolderId) return;
 
-    // 타입 폴더에 처음 생성할 때 권한 부여
     const accountingEmails = (process.env.GOOGLE_DRIVE_ACCOUNTING_EMAILS || '').split(',');
-    const worklogEmails    = (process.env.GOOGLE_DRIVE_WORKLOG_EMAILS    || '').split(',');
-    const targetEmails     = folderType === 'accounting' ? accountingEmails : worklogEmails;
+    const worklogEmails = (process.env.GOOGLE_DRIVE_WORKLOG_EMAILS || '').split(',');
+    const targetEmails = folderType === 'accounting' ? accountingEmails : worklogEmails;
     await grantViewerAccess(drive, typeFolderId, targetEmails);
 
-    const branchFolderId  = await getOrCreateFolder(drive, branchName, typeFolderId);
+    const branchFolderId = await getOrCreateFolder(drive, branchName, typeFolderId);
+    if (!branchFolderId) {
+        console.error(`지점 폴더 생성 실패: ${branchName}`);
+        return;
+    }
+    
+    const cleanFilename = indexedFilename.substring(indexedFilename.indexOf('_') + 1);
 
-    // ⑤ Drive에 파일 업로드 (동일 파일명이면 덮어쓰기)
-    // 기존 파일 삭제
     const existingFiles = await drive.files.list({
-      q: `name='${fileName}' and '${branchFolderId}' in parents and trashed=false`,
+      q: `name='${cleanFilename.replace(/'/g, "\\'")}' and '${branchFolderId}' in parents and trashed=false`,
       fields: 'files(id)',
     });
     for (const f of existingFiles.data.files || []) {
       await drive.files.delete({ fileId: f.id });
     }
 
-    // 새 파일 업로드
     const contentType = event.data.contentType || 'application/octet-stream';
     const stream = Readable.from(fileBuffer);
 
     const uploaded = await drive.files.create({
       requestBody: {
-        name: fileName,
+        name: cleanFilename,
         parents: [branchFolderId],
       },
       media: {
@@ -246,77 +230,72 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     });
 
     const driveFileId = uploaded.data.id!;
-    const driveUrl    = uploaded.data.webViewLink!;
-
+    const driveUrl = uploaded.data.webViewLink!;
     console.log(`Drive 업로드 완료: ${driveUrl}`);
+    
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    const storageUrl = `gs://${event.data.bucket}/${filePath}`;
+    const now = new Date();
 
-    // ⑥ Firestore 업데이트
-    const submissionRef = db
-      .collection('submissions')
-      .doc(month)
-      .collection('data')
-      .doc(branchId);
+    await db.runTransaction(async (transaction) => {
+        const submissionDoc = await transaction.get(submissionRef);
+        if (!submissionDoc.exists) {
+            console.error(`제출 문서 없음: ${month}/${branchId}`);
+            return;
+        }
 
-    const submissionDoc = await submissionRef.get();
-    if (!submissionDoc.exists) {
-      console.error(`제출 문서 없음: ${month}/${branchId}`);
-      return;
-    }
+        const submissionData = submissionDoc.data()!;
+        const filesData = submissionData.files as SubmissionFiles;
+        const category = filesData[fileType as FileType];
+        
+        if (!category) {
+            console.error(`File category '${fileType}' not found in submission doc.`);
+            return;
+        }
 
-    const submissionData = submissionDoc.data()!;
-    const now            = new Date();
+        const fileIndex = category.files.findIndex(f => f.storageUrl.endsWith(filePath));
+        
+        if (fileIndex === -1) {
+            console.warn(`File with storageUrl ending in ${filePath} not found in Firestore. It might have been uploaded by a client that failed to write to Firestore.`);
+            return;
+        }
 
-    // 파일 상태 업데이트
-    const updatedFiles = {
-      ...submissionData.files,
-      [fileType]: {
-        uploaded   : true,
-        filename   : fileName,
-        storageUrl : `gs://${event.data.bucket}/${filePath}`,
-        driveFileId: driveFileId,
-        driveUrl   : driveUrl,
-        uploadedAt : admin.firestore.Timestamp.fromDate(now),
-      },
-    };
+        const updatedFile: UploadedFile = {
+            ...category.files[fileIndex],
+            driveFileId,
+            driveUrl,
+        };
+        category.files[fileIndex] = updatedFile;
+        category.isComplete = checkRequirement(fileType as FileType, category.files.length);
 
-    // status 재계산 (7종 기준)
-    const uploadedCount = FILE_TYPES.filter(
-      t => updatedFiles[t]?.uploaded
-    ).length;
-    const status =
-      uploadedCount === FILE_TYPES.length ? '완료' :
-      uploadedCount > 0                   ? '부분제출' : '미제출';
+        const allComplete = fileTypes.every(t => filesData[t]?.isComplete);
+        const someComplete = fileTypes.some(t => filesData[t]?.isComplete);
 
-    // deadlineStatus + daysOverdue 계산
-    const { deadlineStatus, daysOverdue } = calcDeadlineStatus(
-      status, now, month
-    );
+        const newStatus = allComplete ? '완료' : someComplete ? '부분제출' : '미제출';
+        
+        const { deadlineStatus, daysOverdue } = calcDeadlineStatus(newStatus, now, month);
 
-    // submittedAt: 완료 시각
-    const submittedAt = status === '완료'
-      ? admin.firestore.Timestamp.fromDate(now)
-      : submissionData.submittedAt || null;
+        let submittedAt = submissionData.submittedAt || null;
+        if (newStatus === '완료' && !submittedAt) {
+            submittedAt = admin.firestore.Timestamp.fromDate(now);
+        }
 
-    await submissionRef.update({
-      files         : updatedFiles,
-      status        : status,
-      deadlineStatus: deadlineStatus,
-      daysOverdue   : daysOverdue,
-      lastUploadAt  : admin.firestore.Timestamp.fromDate(now),
-      submittedAt   : submittedAt,
-      updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
+        transaction.update(submissionRef, {
+            files: filesData,
+            status: newStatus,
+            deadlineStatus,
+            daysOverdue,
+            lastUploadAt: admin.firestore.Timestamp.fromDate(now),
+            submittedAt,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
     });
 
-    // ⑦ monthlyStats 재집계
     await updateMonthlyStats(month);
-
-    console.log(`완료: ${branchName} / ${fileType} / ${status} / ${deadlineStatus}`);
+    console.log(`완료: ${branchName} / ${fileType}`);
   }
 );
 
-// ──────────────────────────────────────────
-//  월별 통계 집계
-// ──────────────────────────────────────────
 async function updateMonthlyStats(month: string): Promise<void> {
   const dataSnap = await db
     .collection('submissions')
@@ -370,13 +349,9 @@ async function updateMonthlyStats(month: string): Promise<void> {
   }, { merge: true });
 }
 
-// ──────────────────────────────────────────
-//  이번달 제출 시작 (Callable)
-// ──────────────────────────────────────────
 export const startMonthlySubmission = functions.https.onCall(
   { secrets: [] },
   async (request) => {
-    // 관리자 확인
     if (!request.auth?.uid) {
       throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
     }
@@ -385,30 +360,31 @@ export const startMonthlySubmission = functions.https.onCall(
       throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
     }
 
-    // 이번달 계산
     const now   = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    // 중복 실행 방지
-    const existing = await db.collection('submissions').doc(month).get();
-    if (existing.exists) {
+    const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
+    if (!existing.empty) {
       throw new functions.https.HttpsError(
         'already-exists',
         `${month} 제출이 이미 시작되었습니다.`
       );
     }
 
-    // 전체 지점 조회
     const branchSnap = await db
       .collection('branches')
       .where('active', '==', true)
       .get();
 
-    // 파일 초기값
-    const emptyFiles: Record<string, object> = {};
-    FILE_TYPES.forEach(t => { emptyFiles[t] = { uploaded: false }; });
+    const initialFiles: SubmissionFiles = {};
+    fileTypes.forEach((type: FileType) => {
+        initialFiles[type] = {
+            files: [],
+            isComplete: false,
+            requirement: fileRequirements[type],
+        };
+    });
 
-    // 배치 쓰기
     const batch = db.batch();
 
     branchSnap.docs.forEach(branchDoc => {
@@ -423,15 +399,16 @@ export const startMonthlySubmission = functions.https.onCall(
         status        : '미제출',
         deadlineStatus: '미제출',
         daysOverdue   : 0,
-        files         : emptyFiles,
+        files         : initialFiles,
         createdAt     : admin.firestore.FieldValue.serverTimestamp(),
         updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
+        submittedAt: null,
+        lastUploadAt: null,
       });
     });
 
     await batch.commit();
 
-    // monthlyStats 초기화
     const [year, mon] = month.split('-').map(Number);
     const deadline = admin.firestore.Timestamp.fromDate(
       new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)

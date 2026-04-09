@@ -11,17 +11,25 @@ export const fileTypes = [
 ] as const;
 export type FileType = (typeof fileTypes)[number];
 
-export interface FileEntry {
-  uploaded: boolean;
-  filename: string | null;
-  storageUrl: string | null;
+export interface UploadedFile {
+  filename: string;
+  storageUrl: string;
+  uploadedAt: Timestamp | string;
   driveFileId?: string | null;
   driveUrl?: string | null;
-  uploadedAt: string | null;
+}
+
+export interface FileCategory {
+  files: UploadedFile[];
+  isComplete: boolean;
+  requirement: {
+    type: 'min' | 'exact';
+    value: number;
+  };
 }
 
 export type SubmissionFiles = {
-  [K in FileType]?: FileEntry;
+  [K in FileType]?: FileCategory;
 };
 
 export type SubmissionStatus = "완료" | "부분제출" | "미제출";
@@ -34,7 +42,7 @@ export interface Submission {
   region?: string; // region from Branch
   status: SubmissionStatus;
   deadlineStatus?: DeadlineStatus;
-  submittedAt: Timestamp | string | null; // all 7 files uploaded time
+  submittedAt: Timestamp | string | null; // all categories complete time
   lastUploadAt?: Timestamp | string | null; // last uploaded file time
   daysOverdue?: number;
   updatedAt: Timestamp | string;
