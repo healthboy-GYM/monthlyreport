@@ -233,7 +233,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
                 <TableHead className="hidden lg:table-cell">제출자</TableHead>
                 <TableHead className="hidden lg:table-cell">최종 제출시각</TableHead>
-                <TableHead className="text-center w-[80px]">잠금</TableHead>
+                <TableHead className="text-center w-[110px]">잠금 상태</TableHead>
                 <TableHead className="text-right">액션</TableHead>
               </TableRow>
             </TableHeader>
@@ -255,37 +255,28 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       <TableCell className="hidden lg:table-cell">
                         {getSubmittedAt(sub)}
                       </TableCell>
-                      <TableCell className="text-center w-[80px]">
+                      <TableCell className="text-center">
                         {sub.locked ? (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 mx-auto"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setUnlockTarget(sub);
-                                }}
+                              <Badge
+                                variant="outline"
+                                className="cursor-pointer border-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                onClick={(e) => { e.stopPropagation(); setUnlockTarget(sub); }}
                               >
-                                <Lock className="h-4 w-4 text-muted-foreground" />
-                              </Button>
+                                <Lock className="mr-1 h-3 w-3" />
+                                잠김
+                              </Badge>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p>제출 잠금 해제</p>
+                              <p>클릭하여 잠금 해제</p>
                             </TooltipContent>
                           </Tooltip>
                         ) : (
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <div className="flex h-8 w-8 items-center justify-center">
-                                <Unlock className="h-4 w-4 text-green-600" />
-                              </div>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p>열림 (수정 가능)</p>
-                            </TooltipContent>
-                          </Tooltip>
+                           <Badge variant="outline" className="border-green-300 bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300">
+                              <Unlock className="mr-1 h-3 w-3" />
+                              열림
+                            </Badge>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
@@ -341,7 +332,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                                 <p className="font-semibold text-sm truncate">{type}</p>
                                             </div>
                                             <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
-                                                {files.length} / {requirement?.value}{requirement?.type === 'min' ? '+' : ''}
+                                                {files.length} / {requirement.value}{requirement.type === 'min' ? '+' : ''}
                                             </Badge>
                                         </div>
                                         {files.length > 0 ? (
