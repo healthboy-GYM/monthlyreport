@@ -50,6 +50,10 @@ export interface Submission {
   files: SubmissionFiles;
   month?: string;
   submitterName?: string;
+  locked?: boolean;
+  lockedAt?: Timestamp | string | null;
+  unlockedAt?: Timestamp | string | null;
+  unlockedBy?: string | null;
 }
 
 export interface Branch {
@@ -85,4 +89,16 @@ export interface MonthlyStats {
     lateSubmissions: string[]; // 지각 제출 지점 목록
     missingBranches: string[]; // 최종 미제출 지점 목록
     updatedAt: Timestamp | string;
+}
+
+export type RemindLogType = "시작알림" | "1차" | "2차" | "수동" | "잠금해제";
+
+export interface RemindLog {
+  branchId: string;
+  branchName: string;
+  phone?: string;
+  sentAt: Timestamp | string;
+  month: string;
+  type: RemindLogType;
+  messageContent: string;
 }

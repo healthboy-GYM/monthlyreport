@@ -15,16 +15,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Submissions: Writable by anyone (for no-login submission), readable only by admins.
+    // Submissions:
+    // - Readable only by admins.
+    // - Writable by anyone if it's a new doc or if it's NOT locked.
+    // - Admins can write anytime (to unlock, for example).
     match /submissions/{month}/data/{branchId} {
-      allow write: if true;
       allow read: if isAdmin();
+      allow write: if isAdmin() || (!exists(path) || resource.data.locked != true);
     }
 
     // Monthly stats: Readable by admins, writable only by Cloud Functions (backend).
     match /monthlyStats/{month} {
       allow read: if isAdmin();
-      allow write: if false; 
+      allow write: if false;
     }
 
     // Admin info: A user can manage their own admin document.

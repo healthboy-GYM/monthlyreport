@@ -4,7 +4,7 @@ import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
 import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Loader2, Building, AlertTriangle, User, ArrowLeft } from 'lucide-react';
+import { Loader2, Building, AlertTriangle, User, ArrowLeft, Lock } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFirestore, useCollection, useDoc } from '@/firebase';
 import { uploadFile, deleteFileFromStorage } from '@/firebase/storage';
@@ -54,7 +54,6 @@ export default function SubmitPage() {
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
   const [submitterName, setSubmitterName] = useState('');
   const [files, setFiles] = useState<SubmissionFiles>(createInitialFilesState());
-  const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingFilename, setDeletingFilename] = useState<string | null>(null);
   
@@ -77,7 +76,6 @@ export default function SubmitPage() {
       const newFilesState = createInitialFilesState();
       for (const type of fileTypes) {
         const serverCategory = submissionData.files?.[type];
-        // Always recalculate completion on the client-side based on current file count
         const currentFiles = serverCategory?.files || [];
         const isComplete = checkRequirement(type, currentFiles.length);
 
@@ -90,15 +88,8 @@ export default function SubmitPage() {
       }
       setFiles(newFilesState);
       setSubmitterName(submissionData.submitterName || '');
-
-      if (submissionData.status === '완료' && submissionData.submittedAt) {
-        setIsSubmitted(true);
-      } else {
-        setIsSubmitted(false);
-      }
     } else {
       setFiles(createInitialFilesState());
-      setIsSubmitted(false);
       setSubmitterName('');
     }
   }, [submissionData]);
@@ -142,7 +133,6 @@ export default function SubmitPage() {
                 ...(submitterName.trim() && { submitterName: submitterName.trim() })
             });
 
-            // Optimistic update for immediate UI feedback.
             setFiles(prev => {
                 const newState = { ...prev };
                 const category = newState[fileType];
@@ -153,7 +143,6 @@ export default function SubmitPage() {
                     files: newFileList,
                 };
                 
-                // Re-evaluate completion status for all categories to update overall progress
                 for (const type of fileTypes) {
                     const categoryToUpdate = newState[type];
                     if (categoryToUpdate) {
@@ -167,7 +156,7 @@ export default function SubmitPage() {
         } catch (error) {
             console.error("File upload error:", error);
             toast({ variant: 'destructive', title: '업로드 실패', description: `${file.name} 업로드 중 오류가 발생했습니다.` });
-            break; // Stop uploading if one file fails
+            break; 
         }
     }
   };
@@ -220,6 +209,8 @@ export default function SubmitPage() {
       await updateDoc(subDocRef, {
         submittedAt: serverTimestamp(),
         submitterName: submitterName.trim(),
+        locked: true,
+        lockedAt: serverTimestamp(),
       });
       // UI will update via `useDoc` listener and show completion card
     } catch (error) {
@@ -233,11 +224,12 @@ export default function SubmitPage() {
   const handleGoBackToBranchSelection = () => {
     setSelectedBranch(null);
     setFiles(createInitialFilesState());
-    setIsSubmitted(false);
     setSubmitterName('');
   };
+  
+  const isLocked = submissionData?.locked === true;
 
-  if (isSubmitted && submissionData) {
+  if (submissionData?.status === '완료') {
     return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
   }
 
@@ -298,7 +290,7 @@ export default function SubmitPage() {
                         placeholder="예: 홍길동"
                         value={submitterName}
                         onChange={(e) => setSubmitterName(e.target.value)}
-                        disabled={isSubmitted}
+                        disabled={isLocked}
                     />
                 </CardContent>
             </Card>
@@ -321,6 +313,14 @@ export default function SubmitPage() {
               해당 월의 보고서 제출이 아직 시작되지 않았습니다. 관리자에게 문의하여 제출을 시작해달라고 요청하세요.
             </AlertDescription>
         </Alert>
+      ) : isLocked ? (
+        <Alert>
+            <Lock className="h-4 w-4" />
+            <AlertTitle>제출이 완료되어 잠겼습니다</AlertTitle>
+            <AlertDescription>
+                제출이 최종 완료되어 더 이상 수정할 수 없습니다. 변경사항이 있는 경우 본사 담당자에게 연락하여 잠금 해제를 요청하세요.
+            </AlertDescription>
+        </Alert>
       ) : (
       <>
         <div className="grid gap-6">
@@ -335,6 +335,7 @@ export default function SubmitPage() {
               onFileUpload={(newFiles) => handleFileUpload(type, newFiles)}
               onFileDelete={handleFileDelete}
               deletingFilename={deletingFilename}
+              isLocked={isLocked}
             />
           ))}
         </div>
@@ -342,7 +343,7 @@ export default function SubmitPage() {
           <Button
             size="lg"
             className="w-full md:w-auto font-bold text-lg"
-            disabled={!allCategoriesComplete || !submitterName.trim() || isSubmitting || submissionLoading}
+            disabled={!allCategoriesComplete || !submitterName.trim() || isSubmitting || submissionLoading || isLocked}
             onClick={handleFinalSubmit}
           >
             {isSubmitting ? (

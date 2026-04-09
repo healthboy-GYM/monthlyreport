@@ -184,6 +184,13 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
         throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
     }
 
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    const submissionSnap = await submissionRef.get();
+    if (submissionSnap.exists && submissionSnap.data()?.locked) {
+      console.log(`[잠금] ${branchName} (${month}) 제출이 잠겨있어 파일 동기화를 건너뜁니다.`);
+      return;
+    }
+
     const bucket = storage.bucket(event.data.bucket);
     const file = bucket.file(filePath);
     const [fileBuffer] = await file.download();
@@ -245,7 +252,6 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     const driveUrl = uploaded.data.webViewLink!;
     console.log(`Drive 업로드 완료: ${driveUrl}`);
     
-    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
     const now = new Date();
 
     await db.runTransaction(async (transaction) => {
@@ -391,9 +397,6 @@ export const startMonthlySubmission = functions.https.onCall(
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
             files: [],
-            count: 0,
-            required: fileRequirements[type].value,
-            uploaded: false,
             isComplete: false,
             requirement: fileRequirements[type],
         };
@@ -419,6 +422,10 @@ export const startMonthlySubmission = functions.https.onCall(
         submittedAt: null,
         lastUploadAt: null,
         submitterName: null,
+        locked: false,
+        lockedAt: null,
+        unlockedAt: null,
+        unlockedBy: null,
       });
     });
 

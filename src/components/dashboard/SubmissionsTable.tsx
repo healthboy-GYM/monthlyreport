@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText } from 'lucide-react';
-import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile } from '@/lib/types';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock } from 'lucide-react';
+import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, RemindLog } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import {
@@ -21,8 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Card, CardContent } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { WorkLogSummary } from './WorkLogSummary';
 import {
   AlertDialog,
@@ -35,6 +34,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useUser, useFirestore } from '@/firebase';
+import { doc, updateDoc, serverTimestamp, addDoc, collection } from 'firebase/firestore';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -57,34 +58,23 @@ const deadlineStatusStyles: { [key in DeadlineStatus]: string } = {
 export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [reminderTarget, setReminderTarget] = useState<Submission | null>(null);
+  const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
   const { toast } = useToast();
+  const db = useFirestore();
+  const { user: adminUser } = useUser();
 
   const toggleRow = (id: string) => {
     setOpenRow(openRow === id ? null : id);
   };
   
-  const getUpdatedAt = (sub: Submission) => {
-    const dateToFormat = sub.lastUploadAt || sub.updatedAt;
-    if (sub.status === '미제출' || !dateToFormat) return 'N/A';
-    
-    let date;
+  const getSubmittedAt = (sub: Submission) => {
+    const dateToFormat = sub.lockedAt || sub.submittedAt;
+    if (!dateToFormat) return '-';
+     let date;
     if (typeof dateToFormat === 'string') {
         date = parseISO(dateToFormat);
     } else if (dateToFormat && 'toDate' in dateToFormat) {
         date = (dateToFormat as any).toDate();
-    } else {
-        return 'N/A';
-    }
-    return format(date, 'PP p', { locale: ko });
-  }
-
-  const getSubmittedAt = (sub: Submission) => {
-    if (!sub.submittedAt) return '-';
-     let date;
-    if (typeof sub.submittedAt === 'string') {
-        date = parseISO(sub.submittedAt);
-    } else if (sub.submittedAt && 'toDate' in sub.submittedAt) {
-        date = (sub.submittedAt as any).toDate();
     } else {
         return '-';
     }
@@ -101,6 +91,46 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     });
     setReminderTarget(null);
   };
+
+  const handleUnlockSubmission = async () => {
+    if (!unlockTarget || !db || !adminUser) return;
+
+    const subDocRef = doc(db, 'submissions', unlockTarget.month!, 'data', unlockTarget.id);
+    const logsRef = collection(db, 'remindLogs');
+    
+    try {
+        await updateDoc(subDocRef, {
+            locked: false,
+            unlockedAt: serverTimestamp(),
+            unlockedBy: adminUser.displayName || adminUser.email,
+        });
+
+        const logMessage: RemindLog = {
+            branchId: unlockTarget.id,
+            branchName: unlockTarget.branchName,
+            month: unlockTarget.month!,
+            sentAt: serverTimestamp(),
+            type: "잠금해제",
+            messageContent: `관리자(${adminUser.displayName || adminUser.email})가 ${unlockTarget.branchName} 지점의 ${unlockTarget.month} 제출 건을 잠금 해제했습니다.`
+        }
+        await addDoc(logsRef, logMessage);
+
+        toast({
+            title: "잠금 해제 완료",
+            description: `${unlockTarget.branchName} 지점의 제출을 수정할 수 있도록 잠금 해제했습니다.`
+        });
+
+    } catch (error) {
+        console.error("Unlock error: ", error);
+        toast({
+            variant: 'destructive',
+            title: '잠금 해제 실패',
+            description: '처리 중 오류가 발생했습니다.'
+        })
+    } finally {
+        setUnlockTarget(null);
+    }
+  }
   
   const getDeadlineBadge = (sub: Submission) => {
     const status = sub.deadlineStatus || '미제출';
@@ -154,10 +184,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
               <TableRow>
                 <TableHead className="w-[120px]">지점명</TableHead>
                 <TableHead className="w-[80px] hidden sm:table-cell">지역</TableHead>
-                <TableHead className="text-center">제출상태</TableHead>
+                <TableHead className="text-center w-[120px]">제출상태</TableHead>
                 <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
                 <TableHead className="hidden lg:table-cell">제출자</TableHead>
                 <TableHead className="hidden lg:table-cell">최종 제출시각</TableHead>
+                <TableHead className="text-center w-[80px]">잠금</TableHead>
                 <TableHead className="text-right">액션</TableHead>
               </TableRow>
             </TableHeader>
@@ -179,6 +210,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       <TableCell className="hidden lg:table-cell">{sub.submitterName || '-'}</TableCell>
                       <TableCell className="hidden lg:table-cell">
                         {getSubmittedAt(sub)}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {sub.locked ? 
+                            <Lock className="h-4 w-4 mx-auto text-muted-foreground" /> : 
+                            <Unlock className="h-4 w-4 mx-auto text-green-600" />}
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -207,11 +243,19 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={7} className="p-0 border-none">
+                      <TableCell colSpan={8} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
-                                <h4 className="font-semibold mb-3 text-base">{sub.branchName} 제출 상세</h4>
+                                <div className="flex justify-between items-center mb-3">
+                                    <h4 className="font-semibold text-base">{sub.branchName} 제출 상세</h4>
+                                    {sub.locked && (
+                                        <Button variant="outline" size="sm" onClick={() => setUnlockTarget(sub)}>
+                                            <Unlock className="mr-2 h-4 w-4" />
+                                            잠금 해제
+                                        </Button>
+                                    )}
+                                </div>
                                 {sub.status === '미제출' ? (
                                     <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
                                 ) : (
@@ -260,6 +304,20 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             <AlertDialogFooter>
                 <AlertDialogCancel>취소</AlertDialogCancel>
                 <AlertDialogAction onClick={handleSendReminder}>확인 및 발송</AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!unlockTarget} onOpenChange={() => setUnlockTarget(null)}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>{unlockTarget?.branchName} 제출을 잠금 해제하시겠습니까?</AlertDialogTitle>
+                <AlertDialogDescription>
+                    잠금을 해제하면 해당 지점에서 파일을 다시 추가하거나 삭제할 수 있게 됩니다. 이 작업은 로그에 기록됩니다.
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleUnlockSubmission}>확인 및 잠금 해제</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

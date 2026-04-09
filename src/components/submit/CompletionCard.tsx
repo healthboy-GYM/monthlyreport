@@ -12,9 +12,14 @@ interface CompletionCardProps {
 
 export function CompletionCard({ submission, onReset }: CompletionCardProps) {
     const isLate = submission.deadlineStatus === '지각' || submission.deadlineStatus === '부분지각';
-    const submittedAt = submission.submittedAt 
-        ? typeof submission.submittedAt === 'string' ? parseISO(submission.submittedAt) : submission.submittedAt.toDate()
+    const submittedAt = submission.lockedAt
+        ? typeof submission.lockedAt === 'string' ? parseISO(submission.lockedAt) : submission.lockedAt.toDate()
         : new Date();
+
+    const title = submission.locked ? "제출 완료 및 잠금" : "제출 완료";
+    const description = submission.locked 
+        ? `${submission.branchName} ${submission.month} 보고서 제출이 최종 완료되어 잠겼습니다. 수정이 필요한 경우 본사에 연락하세요.`
+        : `${submission.branchName} ${submission.month} 보고서가 성공적으로 접수되었습니다.`;
 
     return (
         <div className="flex items-center justify-center h-[60vh]">
@@ -23,12 +28,12 @@ export function CompletionCard({ submission, onReset }: CompletionCardProps) {
                 <div className={`mx-auto rounded-full p-4 w-fit ${isLate ? 'bg-red-100 dark:bg-red-900' : 'bg-green-100 dark:bg-green-900'}`}>
                     {isLate ? <AlertTriangle className="h-12 w-12 text-destructive" /> : <PartyPopper className="h-12 w-12 text-success" />}
                 </div>
-                <CardTitle className="mt-4 text-2xl">제출 완료!</CardTitle>
-                <CardDescription>{submission.branchName} {submission.month} 보고서가 성공적으로 접수되었습니다.</CardDescription>
+                <CardTitle className="mt-4 text-2xl">{title}</CardTitle>
+                <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="mb-4 space-y-1">
-                    <p className="text-sm text-muted-foreground">제출 시각: {format(submittedAt, 'yyyy-MM-dd HH:mm')}</p>
+                    <p className="text-sm text-muted-foreground">최종 제출 시각: {format(submittedAt, 'yyyy-MM-dd HH:mm')}</p>
                     {isLate ? (
                         <div className="flex items-center justify-center gap-2 text-destructive font-semibold">
                             <AlertTriangle className="h-4 w-4"/>

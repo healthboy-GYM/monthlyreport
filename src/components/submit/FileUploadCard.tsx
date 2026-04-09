@@ -4,7 +4,7 @@ import React, { useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FileCategory, FileType, UploadedFile } from '@/lib/types';
-import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2 } from 'lucide-react';
+import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2, Lock } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
@@ -25,11 +25,12 @@ interface FileUploadCardProps {
   onFileUpload: (files: File[]) => Promise<void>;
   onFileDelete: (fileType: FileType, filename: string) => void;
   deletingFilename: string | null;
+  isLocked: boolean;
 }
 
 const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
 
-export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename }: FileUploadCardProps) {
+export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename, isLocked }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -38,6 +39,8 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
   const guideInfo = guides[fileType];
 
   const handleFileSelect = async (files: FileList | null) => {
+    if (isLocked || (files && files.length === 0)) return;
+
     if (files && files.length > 0) {
       setIsUploading(true);
       try {
@@ -49,23 +52,27 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
   };
 
   const onDragEnter = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (isLocked) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
-  }, []);
+  }, [isLocked]);
 
   const onDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (isLocked) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-  }, []);
+  }, [isLocked]);
   
   const onDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (isLocked) return;
     e.preventDefault();
     e.stopPropagation();
-  }, []);
+  }, [isLocked]);
 
   const onDrop = useCallback(async (e: React.DragEvent<HTMLDivElement>) => {
+    if (isLocked) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
@@ -73,9 +80,10 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
       await handleFileSelect(e.dataTransfer.files);
       e.dataTransfer.clearData();
     }
-  }, [handleFileSelect]);
+  }, [isLocked, handleFileSelect]);
 
   const handleButtonClick = () => {
+    if (isLocked) return;
     fileInputRef.current?.click();
   }
 
@@ -87,16 +95,18 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
       <Card 
         className={cn(
           "shadow-sm transition-all hover:shadow-md",
-          !isComplete && 'border-destructive/50 ring-2 ring-destructive/20'
+          !isComplete && !isLocked && 'border-destructive/50 ring-2 ring-destructive/20',
+          isLocked && 'bg-muted/50'
         )}
       >
         <CardHeader className="flex flex-row items-start justify-between">
           <div>
             <CardTitle className="flex items-center gap-3">
-              <span className={cn("flex items-center justify-center h-7 w-7 rounded-full bg-primary text-primary-foreground font-bold text-sm flex-shrink-0", !isComplete && "bg-destructive")}>
+              <span className={cn("flex items-center justify-center h-7 w-7 rounded-full bg-primary text-primary-foreground font-bold text-sm flex-shrink-0", !isComplete && !isLocked && "bg-destructive")}>
                 {fileNumber}
               </span>
-              <span className={cn(!isComplete && "text-destructive")}>{fileType}</span>
+              <span className={cn(!isComplete && !isLocked && "text-destructive")}>{fileType}</span>
+               {isLocked && <Lock className="h-4 w-4 text-muted-foreground" />}
             </CardTitle>
             <CardDescription className="mt-1 ml-10">{description}</CardDescription>
           </div>
@@ -142,7 +152,7 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                           e.stopPropagation();
                           onFileDelete(fileType, file.filename);
                       }}
-                      disabled={deletingFilename === file.filename}
+                      disabled={deletingFilename === file.filename || isLocked}
                       aria-label="파일 삭제"
                     >
                       {deletingFilename === file.filename ? (
@@ -156,11 +166,12 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
               </div>
             )}
             
-            <div
-              className={cn("flex flex-col items-center justify-center p-6 rounded-lg border-2 border-dashed cursor-pointer transition-colors",
-                  isDragging ? "border-primary bg-primary/10" : "border-gray-300 dark:border-gray-700 hover:border-primary/50"
+            {!isLocked && <div
+              className={cn("flex flex-col items-center justify-center p-6 rounded-lg border-2 border-dashed transition-colors",
+                  isDragging ? "border-primary bg-primary/10" : "border-gray-300 dark:border-gray-700",
+                  isLocked ? "cursor-not-allowed bg-muted/50" : "cursor-pointer hover:border-primary/50"
               )}
-              onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={onDrop} onDrop={onDrop}
+              onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={onDragOver} onDrop={onDrop}
               onClick={handleButtonClick}
             >
               {isUploading ? (
@@ -175,7 +186,7 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                   <p className="text-xs text-muted-foreground">{allowedFileTypes} 허용 (여러 파일 선택 가능)</p>
                 </>
               )}
-            </div>
+            </div>}
 
           </div>
           <input
@@ -185,6 +196,7 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
             multiple
             onChange={(e) => handleFileSelect(e.target.files)}
             accept={allowedFileTypes}
+            disabled={isLocked}
           />
         </CardContent>
       </Card>
