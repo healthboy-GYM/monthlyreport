@@ -12,7 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock } from 'lucide-react';
-import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, RemindLog } from '@/lib/types';
+import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, RemindLog, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import {
@@ -53,6 +53,17 @@ const deadlineStatusStyles: { [key in DeadlineStatus]: string } = {
     지각: 'bg-red-100 text-red-800 border-red-200',
     부분지각: 'bg-orange-100 text-orange-800 border-orange-200',
     미제출: 'bg-gray-100 text-gray-800 border-gray-200',
+};
+
+// Define requirements here to avoid dependency on potentially missing data from Firestore
+const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
+  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
+  '급여대장': { type: 'exact', value: 3, description: '3개' },
+  '업무일지': { type: 'exact', value: 1, description: '1개' },
+  '지출내역서': { type: 'exact', value: 1, description: '1개' },
+  '환불 리스트': { type: 'exact', value: 1, description: '1개' },
+  '미수금 관리 내역': { type: 'exact', value: 1, description: '1개' },
+  '정산표': { type: 'exact', value: 1, description: '1개' },
 };
 
 
@@ -264,7 +275,8 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                         const category = sub.files?.[type];
                                         const files = category?.files || [];
                                         const isComplete = category?.isComplete;
-                                        
+                                        const requirement = fileRequirements[type];
+
                                         return (
                                         <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
                                         <div className="flex items-center justify-between gap-2">
@@ -273,7 +285,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                                 <p className="font-semibold text-sm truncate">{type}</p>
                                             </div>
                                             <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
-                                                {files.length} / {category?.requirement.value}{category?.requirement.type === 'min' ? '+' : ''}
+                                                {files.length} / {requirement.value}{requirement.type === 'min' ? '+' : ''}
                                             </Badge>
                                         </div>
                                         {files.length > 0 ? (
