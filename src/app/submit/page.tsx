@@ -95,10 +95,20 @@ export default function SubmitPage() {
   }, [submissionData]);
 
   const { completedCategoriesCount, allCategoriesComplete } = useMemo(() => {
-    const completedCount = Object.values(files).filter(category => category?.isComplete).length;
+    const completedCount = Object.values(files).filter(category => {
+        if (!category) return false;
+        return checkRequirement(category.requirement.type as FileType, category.files?.length ?? 0);
+    }).length;
+    
+    const allComplete = Object.keys(fileRequirements).every(type => {
+        const fileType = type as FileType;
+        const category = files[fileType];
+        return checkRequirement(fileType, category?.files?.length ?? 0);
+    });
+
     return {
       completedCategoriesCount: completedCount,
-      allCategoriesComplete: completedCount === fileTypes.length
+      allCategoriesComplete: allComplete
     }
   }, [files]);
   
@@ -126,13 +136,13 @@ export default function SubmitPage() {
                 uploadedAt: new Date().toISOString(),
             };
             
-            const fieldPath = `files.${fileType}.files`;
             await updateDoc(subDocRef, { 
-                [fieldPath]: arrayUnion(newFileEntry),
+                [`files.${fileType}.files`]: arrayUnion(newFileEntry),
                 lastUploadAt: serverTimestamp(),
                 ...(submitterName.trim() && { submitterName: submitterName.trim() })
             });
 
+            // Optimistic update of local state
             setFiles(prev => {
                 const newState = { ...prev };
                 const category = newState[fileType];
@@ -143,6 +153,7 @@ export default function SubmitPage() {
                     files: newFileList,
                 };
                 
+                // Recalculate completion for all categories
                 for (const type of fileTypes) {
                     const categoryToUpdate = newState[type];
                     if (categoryToUpdate) {
@@ -176,9 +187,8 @@ export default function SubmitPage() {
       const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${filename}`;
       await deleteFileFromStorage(filePath);
 
-      const fieldPath = `files.${fileType}.files`;
       await updateDoc(subDocRef, {
-        [fieldPath]: arrayRemove(fileToDelete),
+        [`files.${fileType}.files`]: arrayRemove(fileToDelete),
         lastUploadAt: serverTimestamp(),
       });
       
@@ -227,12 +237,6 @@ export default function SubmitPage() {
     setSubmitterName('');
   };
   
-  const isLocked = submissionData?.locked === true;
-
-  if (submissionData?.status === '완료' || (submissionData?.locked && submissionData?.submittedAt)) {
-    return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
-  }
-
   if (branchesLoading) {
     return (
         <div className="flex items-center justify-center h-[60vh]">
@@ -267,6 +271,12 @@ export default function SubmitPage() {
     )
   }
 
+  const isLocked = submissionData?.locked === true;
+
+  if (submissionData?.status === '완료' || (isLocked && submissionData?.submittedAt)) {
+    return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
+  }
+  
   return (
     <div className="container mx-auto max-w-5xl space-y-8">
       <DeadlineInfo month={month} />

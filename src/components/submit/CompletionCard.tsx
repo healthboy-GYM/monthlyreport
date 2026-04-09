@@ -17,9 +17,9 @@ export function CompletionCard({ submission, onReset }: CompletionCardProps) {
         : new Date();
 
     const title = submission.locked ? "제출 완료 및 잠금" : "제출 완료";
-    const description = submission.locked 
-        ? `${submission.branchName} ${submission.month} 보고서 제출이 최종 완료되어 잠겼습니다. 수정이 필요한 경우 본사에 연락하세요.`
-        : `${submission.branchName} ${submission.month} 보고서가 성공적으로 접수되었습니다.`;
+    const description = submission.locked
+        ? `${submission.branchName}의 ${submission.month}월 보고서 제출이 최종 완료되어 수정이 불가합니다. 변경사항이 있는 경우 본사 담당자에게 연락하여 잠금 해제를 요청하세요.`
+        : `${submission.branchName}의 ${submission.month}월 보고서가 성공적으로 접수되었습니다.`;
 
     return (
         <div className="flex items-center justify-center h-[60vh]">
