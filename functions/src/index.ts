@@ -146,7 +146,7 @@ function calcDeadlineStatus(
 //  메인 Cloud Function
 //  Firebase Storage 파일 업로드 감지 → Drive 복사
 // ──────────────────────────────────────────
-export const onFileUploaded = functions.storage.onObjectFinalized(
+export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
   {
     secrets: [
       'GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY',
