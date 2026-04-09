@@ -258,37 +258,39 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 {sub.status === '미제출' ? (
                                     <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
                                 ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                  {fileTypes.map((type) => {
-                                    const category = sub.files?.[type];
-                                    const files = category?.files || [];
-                                    const isComplete = category?.isComplete;
-                                    
-                                    return (
-                                    <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
-                                      <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2">
-                                            {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
-                                            <p className="font-semibold text-sm truncate">{type}</p>
+                                <>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {fileTypes.map((type) => {
+                                        const category = sub.files?.[type];
+                                        const files = category?.files || [];
+                                        const isComplete = category?.isComplete;
+                                        
+                                        return (
+                                        <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
+                                                <p className="font-semibold text-sm truncate">{type}</p>
+                                            </div>
+                                            <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
+                                                {files.length} / {category?.requirement.value}{category?.requirement.type === 'min' ? '+' : ''}
+                                            </Badge>
                                         </div>
-                                        <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
-                                            {files.length} / {category?.requirement.value}{category?.requirement.type === 'min' ? '+' : ''}
-                                        </Badge>
-                                      </div>
-                                      {files.length > 0 ? (
-                                        <div className="flex flex-col gap-2 pl-1">
-                                            {files.map((file, i) => renderFile(file, type, i))}
+                                        {files.length > 0 ? (
+                                            <div className="flex flex-col gap-2 pl-1">
+                                                {files.map((file, i) => renderFile(file, type, i))}
+                                            </div>
+                                        ) : (
+                                            <p className="text-xs text-muted-foreground mt-1 pl-7">미제출</p>
+                                        )}
                                         </div>
-                                      ) : (
-                                        <p className="text-xs text-muted-foreground mt-1 pl-7">미제출</p>
-                                      )}
+                                        )
+                                    })}
                                     </div>
-                                    )
-                                  })}
-                                </div>
+                                    <Separator className="my-4" />
+                                    <FinancialSummary submission={sub} />
+                                </>
                                 )}
-                                <Separator className="my-4" />
-                                <FinancialSummary submission={sub} />
                               </div>
                           </CollapsibleContent>
                         </Collapsible>
