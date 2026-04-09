@@ -76,17 +76,16 @@ export default function SubmitPage() {
       const newFilesState = createInitialFilesState();
       for (const type of fileTypes) {
         const serverCategory = submissionData.files?.[type];
-        if (serverCategory) {
-          const currentFiles = serverCategory.files || [];
-          const isComplete = checkRequirement(type, currentFiles.length);
+        // Always recalculate completion on the client-side based on current file count
+        const currentFiles = serverCategory?.files || [];
+        const isComplete = checkRequirement(type, currentFiles.length);
 
-          newFilesState[type] = {
-            ...newFilesState[type]!,
-            ...serverCategory,
-            files: currentFiles,
-            isComplete: isComplete,
-          };
-        }
+        newFilesState[type] = {
+          ...newFilesState[type]!,
+          ...serverCategory,
+          files: currentFiles,
+          isComplete: isComplete,
+        };
       }
       setFiles(newFilesState);
       setSubmitterName(submissionData.submitterName || '');
@@ -139,7 +138,7 @@ export default function SubmitPage() {
             await updateDoc(subDocRef, { 
                 [fieldPath]: arrayUnion(newFileEntry),
                 lastUploadAt: serverTimestamp(),
-                submitterName: submitterName,
+                ...(submitterName.trim() && { submitterName: submitterName.trim() })
             });
 
             // Optimistic update for immediate UI feedback.
@@ -148,22 +147,19 @@ export default function SubmitPage() {
                 const category = newState[fileType];
                 const newFileList = [...(category?.files || []), newFileEntry];
                 
-                const updatedStateWithCompletion = {
-                    ...newState,
-                    [fileType]: {
-                        ...category!,
-                        files: newFileList,
-                    }
+                newState[fileType] = {
+                    ...category!,
+                    files: newFileList,
                 };
-
+                
                 // Re-evaluate completion status for all categories to update overall progress
                 for (const type of fileTypes) {
-                    const category = updatedStateWithCompletion[type];
-                    if (category) {
-                        category.isComplete = checkRequirement(type, (category.files ?? []).length);
+                    const categoryToUpdate = newState[type];
+                    if (categoryToUpdate) {
+                        categoryToUpdate.isComplete = checkRequirement(type, (categoryToUpdate.files ?? []).length);
                     }
                 }
-                return updatedStateWithCompletion;
+                return newState;
             });
 
             toast({ title: `${fileType} 파일 추가 성공!`, description: file.name });
@@ -176,6 +172,14 @@ export default function SubmitPage() {
   };
 
   const handleFinalSubmit = async () => {
+    if (!submitterName.trim()) {
+      toast({
+        variant: 'destructive',
+        title: '제출자 정보 누락',
+        description: '제출자 성함을 입력해주세요.',
+      });
+      return;
+    }
     if (!subDocRef || !allCategoriesComplete) return;
 
     setIsSubmitting(true);
@@ -183,7 +187,7 @@ export default function SubmitPage() {
     try {
       await updateDoc(subDocRef, {
         submittedAt: serverTimestamp(),
-        submitterName: submitterName,
+        submitterName: submitterName.trim(),
       });
       // UI will update via `useDoc` listener and show completion card
     } catch (error) {
@@ -304,7 +308,7 @@ export default function SubmitPage() {
           <Button
             size="lg"
             className="w-full md:w-auto font-bold text-lg"
-            disabled={!allCategoriesComplete || isSubmitting || submissionLoading}
+            disabled={!allCategoriesComplete || !submitterName.trim() || isSubmitting || submissionLoading}
             onClick={handleFinalSubmit}
           >
             {isSubmitting ? (

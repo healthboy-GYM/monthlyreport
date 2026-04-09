@@ -2,7 +2,11 @@ import * as functions from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
-import { FileType, fileTypes, SubmissionFiles, UploadedFile } from './types';
+// 타입 직접 정의
+type FileType = string;
+type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
+type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: any; }>;
+const fileTypes: readonly string[] = ['사업자·예비비 계좌 거래내역','급여대장','업무일지','지출내역서','환불 리스트','미수금 관리 내역','정산표'];
 
 // 타입 직접 정의 (types.ts에서 가져옴)
 const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number; description: string; }> = {
@@ -63,6 +67,8 @@ async function getOrCreateFolder(
         return null;
     }
   const res = await drive.files.list({
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
     q: `name='${name.replace(/'/g, "\\'")}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
     fields: 'files(id, name)',
   });
@@ -72,6 +78,7 @@ async function getOrCreateFolder(
   }
 
   const folder = await drive.files.create({
+      supportsAllDrives: true,
     requestBody: {
       name,
       mimeType: 'application/vnd.google-apps.folder',
@@ -209,17 +216,20 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     const cleanFilename = indexedFilename.substring(indexedFilename.indexOf('_') + 1);
 
     const existingFiles = await drive.files.list({
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
       q: `name='${cleanFilename.replace(/'/g, "\\'")}' and '${branchFolderId}' in parents and trashed=false`,
       fields: 'files(id)',
     });
     for (const f of existingFiles.data.files || []) {
-      await drive.files.delete({ fileId: f.id });
+      await drive.files.delete({ supportsAllDrives: true, fileId: f.id });
     }
 
     const contentType = event.data.contentType || 'application/octet-stream';
     const stream = Readable.from(fileBuffer);
 
     const uploaded = await drive.files.create({
+      supportsAllDrives: true,
       requestBody: {
         name: cleanFilename,
         parents: [branchFolderId],
@@ -381,6 +391,9 @@ export const startMonthlySubmission = functions.https.onCall(
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
             files: [],
+            count: 0,
+            required: fileRequirements[type].value,
+            uploaded: false,
             isComplete: false,
             requirement: fileRequirements[type],
         };
