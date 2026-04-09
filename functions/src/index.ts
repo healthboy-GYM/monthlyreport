@@ -1,3 +1,4 @@
+
 import * as functions from 'firebase-functions/v2';
 import { https } from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
@@ -380,7 +381,16 @@ async function updateMonthlyStats(month: string): Promise<void> {
 }
 
 export const startMonthlySubmission = functions.https.onCall(
-  { secrets: [] },
+  { 
+    secrets: [],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
   async (request) => {
     if (!request.auth?.uid) {
       throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
@@ -479,6 +489,13 @@ export const analyzeSubmission = https.onCall(
     memory: '512MiB',
     timeoutSeconds: 120,
     secrets: ['GEMINI_API_KEY'],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
   },
   async (request) => {
     const { month, branchId } = request.data;
