@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Loader2, Building, AlertTriangle, User, ArrowLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFirestore, useCollection, useDoc } from '@/firebase';
-import { uploadFile } from '@/firebase/storage';
-import { collection, doc, updateDoc, serverTimestamp, getDoc, query, orderBy, arrayUnion } from 'firebase/firestore';
+import { uploadFile, deleteFileFromStorage } from '@/firebase/storage';
+import { collection, doc, updateDoc, serverTimestamp, getDoc, query, orderBy, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -56,6 +56,7 @@ export default function SubmitPage() {
   const [files, setFiles] = useState<SubmissionFiles>(createInitialFilesState());
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingFilename, setDeletingFilename] = useState<string | null>(null);
   
   const month = useMemo(() => getMonthsForSelector()[0].value, []);
   
@@ -170,6 +171,37 @@ export default function SubmitPage() {
         }
     }
   };
+
+  const handleFileDelete = async (fileType: FileType, filename: string) => {
+    if (!selectedBranch || !subDocRef) return;
+
+    const fileToDelete = files[fileType]?.files?.find(f => f.filename === filename);
+    if (!fileToDelete) {
+      toast({ variant: 'destructive', title: '오류', description: '삭제할 파일을 찾을 수 없습니다.' });
+      return;
+    }
+
+    setDeletingFilename(filename);
+
+    try {
+      const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${filename}`;
+      await deleteFileFromStorage(filePath);
+
+      const fieldPath = `files.${fileType}.files`;
+      await updateDoc(subDocRef, {
+        [fieldPath]: arrayRemove(fileToDelete),
+        lastUploadAt: serverTimestamp(),
+      });
+      
+      toast({ title: '파일 삭제 성공', description: `${filename}이(가) 삭제되었습니다.` });
+    } catch (error) {
+      console.error("File delete error:", error);
+      toast({ variant: 'destructive', title: '삭제 실패', description: `${filename} 삭제 중 오류가 발생했습니다.` });
+    } finally {
+      setDeletingFilename(null);
+    }
+  };
+
 
   const handleFinalSubmit = async () => {
     if (!submitterName.trim()) {
@@ -301,6 +333,8 @@ export default function SubmitPage() {
               categoryData={files[type]}
               requirement={fileRequirements[type]}
               onFileUpload={(newFiles) => handleFileUpload(type, newFiles)}
+              onFileDelete={handleFileDelete}
+              deletingFilename={deletingFilename}
             />
           ))}
         </div>

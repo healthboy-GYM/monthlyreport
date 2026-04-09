@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { FileCategory, FileType } from '@/lib/types';
-import { UploadCloud, FileText, Info, Loader2, Check, X } from 'lucide-react';
+import { FileCategory, FileType, UploadedFile } from '@/lib/types';
+import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
@@ -23,11 +23,13 @@ interface FileUploadCardProps {
   categoryData?: FileCategory;
   requirement: { type: 'min' | 'exact', value: number, description: string };
   onFileUpload: (files: File[]) => Promise<void>;
+  onFileDelete: (fileType: FileType, filename: string) => void;
+  deletingFilename: string | null;
 }
 
 const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
 
-export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload }: FileUploadCardProps) {
+export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -132,7 +134,23 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                         </span>
                       </div>
                     </div>
-                    {/* Delete button can be added here if needed */}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
+                      onClick={(e) => {
+                          e.stopPropagation();
+                          onFileDelete(fileType, file.filename);
+                      }}
+                      disabled={deletingFilename === file.filename}
+                      aria-label="파일 삭제"
+                    >
+                      {deletingFilename === file.filename ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                          <Trash2 className="h-4 w-4" />
+                      )}
+                    </Button>
                   </div>
                 ))}
               </div>
