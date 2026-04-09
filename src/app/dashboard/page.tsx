@@ -101,12 +101,11 @@ export default function DashboardPage() {
     const allSubmissions = branches.map(branch => {
       const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
-        return { ...existingSubmission, branchName: branch.name, region: branch.region };
+        return { ...existingSubmission, branchName: branch.name };
       }
       return {
         id: branch.id,
         branchName: branch.name,
-        region: branch.region,
         status: '미제출',
         deadlineStatus: '미제출',
         submittedAt: null,
@@ -121,8 +120,7 @@ export default function DashboardPage() {
     }
 
     return allSubmissions.filter(sub => 
-        sub.branchName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (sub.region && sub.region.toLowerCase().includes(searchTerm.toLowerCase()))
+        sub.branchName.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
   }, [branches, submissions, currentMonth, searchTerm]);
@@ -260,7 +258,7 @@ export default function DashboardPage() {
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input 
                       type="search" 
-                      placeholder="지점명 또는 지역 검색..." 
+                      placeholder="지점명 검색..." 
                       className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}

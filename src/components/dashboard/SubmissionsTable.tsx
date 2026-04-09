@@ -22,7 +22,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
-import { WorkLogSummary } from './WorkLogSummary';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,6 +35,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore } from '@/firebase';
 import { doc, updateDoc, serverTimestamp, addDoc, collection } from 'firebase/firestore';
+import { Separator } from '../ui/separator';
+import { FinancialSummary } from './FinancialSummary';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -170,9 +171,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                     </a>
                     </Button>
                 }
-                {fileType === '업무일지' && file.storageUrl && (
-                    <WorkLogSummary fileUrl={file.storageUrl} fileName={file.filename!} />
-                )}
             </div>
         </div>
     </div>
@@ -185,8 +183,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[120px]">지점명</TableHead>
-                <TableHead className="w-[80px] hidden sm:table-cell">지역</TableHead>
+                <TableHead>지점명</TableHead>
                 <TableHead className="text-center w-[120px]">제출상태</TableHead>
                 <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
                 <TableHead className="hidden lg:table-cell">제출자</TableHead>
@@ -200,7 +197,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <React.Fragment key={sub.id}>
                     <TableRow className="cursor-pointer hover:bg-muted/50" data-state={openRow === sub.id ? 'open' : 'closed'} onClick={() => toggleRow(sub.id)}>
                         <TableCell className="font-medium">{sub.branchName}</TableCell>
-                      <TableCell className="hidden sm:table-cell">{sub.region}</TableCell>
                       <TableCell className="text-center">
                         <Badge variant="outline" className={statusStyles[sub.status]}>
                           {sub.status === '부분제출' && <AlertCircle className="mr-1 h-3 w-3" />}
@@ -246,7 +242,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={8} className="p-0 border-none">
+                      <TableCell colSpan={7} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
@@ -291,6 +287,8 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                   })}
                                 </div>
                                 )}
+                                <Separator className="my-4" />
+                                <FinancialSummary submission={sub} />
                               </div>
                           </CollapsibleContent>
                         </Collapsible>
