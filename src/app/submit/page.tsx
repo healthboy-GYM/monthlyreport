@@ -229,7 +229,7 @@ export default function SubmitPage() {
   
   const isLocked = submissionData?.locked === true;
 
-  if (submissionData?.status === '완료') {
+  if (submissionData?.status === '완료' || (submissionData?.locked && submissionData?.submittedAt)) {
     return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
   }
 

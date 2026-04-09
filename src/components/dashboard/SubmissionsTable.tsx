@@ -105,7 +105,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             unlockedBy: adminUser.displayName || adminUser.email,
         });
 
-        const logMessage: RemindLog = {
+        const logMessage: Omit<RemindLog, 'phone'> = {
             branchId: unlockTarget.id,
             branchName: unlockTarget.branchName,
             month: unlockTarget.month!,
@@ -149,11 +149,14 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     }
   }
 
-  const renderFile = (file: UploadedFile, fileType: FileType, index: number) => (
+  const renderFile = (file: UploadedFile, fileType: string, index: number) => (
     <div key={index} className="flex items-center gap-3 p-2 rounded-md bg-muted/50 border overflow-hidden">
         <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
         <div className="flex-grow overflow-hidden">
-            <p className="text-sm font-medium truncate" title={file.filename}>{file.filename}</p>
+            <p className="text-sm font-medium truncate" title={file.filename}>{file.filename.substring(file.filename.indexOf('_') + 1)}</p>
+             <p className="text-xs text-muted-foreground">
+                {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : (file.uploadedAt as any).toDate(), 'yyyy-MM-dd HH:mm') : ''}
+            </p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
                 {file.storageUrl && 
                     <Button asChild variant="link" size="sm" className="h-auto p-0">
@@ -266,17 +269,22 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                     const isComplete = category?.isComplete;
                                     
                                     return (
-                                    <div key={type} className={`p-3 rounded-lg flex flex-col gap-2 ${isComplete ? 'bg-green-100 dark:bg-green-900/50' : 'bg-red-100 dark:bg-red-900/50'}`}>
-                                      <div className="flex items-center gap-2">
-                                        {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
-                                        <p className="font-semibold text-sm truncate">{type}</p>
+                                    <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
+                                            <p className="font-semibold text-sm truncate">{type}</p>
+                                        </div>
+                                        <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
+                                            {files.length} / {category?.requirement.value}{category?.requirement.type === 'min' ? '+' : ''}
+                                        </Badge>
                                       </div>
                                       {files.length > 0 ? (
                                         <div className="flex flex-col gap-2 pl-1">
                                             {files.map((file, i) => renderFile(file, type, i))}
                                         </div>
                                       ) : (
-                                        <p className="text-xs text-destructive mt-1 pl-7">미제출</p>
+                                        <p className="text-xs text-muted-foreground mt-1 pl-7">미제출</p>
                                       )}
                                     </div>
                                     )

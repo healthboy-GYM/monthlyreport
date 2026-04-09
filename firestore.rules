@@ -16,11 +16,11 @@ service cloud.firestore {
     }
 
     // Submissions:
-    // - Readable only by admins.
+    // - Readable by anyone to allow submission page to function.
     // - Writable by anyone if it's a new doc or if it's NOT locked.
     // - Admins can write anytime (to unlock, for example).
     match /submissions/{month}/data/{branchId} {
-      allow read: if isAdmin();
+      allow read: if true;
       allow write: if isAdmin() || (!exists(path) || resource.data.locked != true);
     }
 

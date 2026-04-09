@@ -54,6 +54,8 @@ export interface Submission {
   lockedAt?: Timestamp | string | null;
   unlockedAt?: Timestamp | string | null;
   unlockedBy?: string | null;
+  aiSummary?: string;
+  aiAnalyzedAt?: Timestamp | string | null;
 }
 
 export interface Branch {

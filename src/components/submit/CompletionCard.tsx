@@ -13,7 +13,7 @@ interface CompletionCardProps {
 export function CompletionCard({ submission, onReset }: CompletionCardProps) {
     const isLate = submission.deadlineStatus === '지각' || submission.deadlineStatus === '부분지각';
     const submittedAt = submission.lockedAt
-        ? typeof submission.lockedAt === 'string' ? parseISO(submission.lockedAt) : submission.lockedAt.toDate()
+        ? typeof submission.lockedAt === 'string' ? parseISO(submission.lockedAt) : (submission.lockedAt as any).toDate()
         : new Date();
 
     const title = submission.locked ? "제출 완료 및 잠금" : "제출 완료";
