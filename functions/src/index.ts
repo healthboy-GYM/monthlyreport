@@ -176,12 +176,22 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     console.log(`처리 시작: ${month} / ${branchId} / ${fileType} / ${fileName}`);
 
     // ① 지점명 조회
-    const branchDoc = await db.collection('branches').doc(branchId).get();
-    if (!branchDoc.exists) {
-      console.error(`지점 없음: ${branchId}`);
-      return;
+    let branchName: string;
+    try {
+      const branchDoc = await db.collection('branches').doc(branchId).get();
+      if (!branchDoc.exists) {
+        console.error(`지점 없음: ${branchId}`);
+        return;
+      }
+      branchName = branchDoc.data()!.name as string;
+    } catch (error) {
+        const serviceAccountEmail = `service-${process.env.GCP_PROJECT}@gcp-sa-cloudfunctions.iam.gserviceaccount.com`;
+        const computeServiceAccount = `${process.env.GCP_PROJECT}-compute@developer.gserviceaccount.com`;
+        console.error('Firestore에서 지점 정보 조회 실패. IAM 권한을 확인하세요.', error);
+        console.error(`권한 문제일 가능성이 높습니다. Google Cloud IAM 페이지에서 다음 서비스 계정에 'Cloud Datastore 사용자' 역할이 부여되었는지 확인해주세요: ${computeServiceAccount} 또는 ${serviceAccountEmail}`);
+        return;
     }
-    const branchName = branchDoc.data()!.name as string;
+
 
     // ② Storage에서 파일 다운로드
     const bucket = storage.bucket(event.data.bucket);
