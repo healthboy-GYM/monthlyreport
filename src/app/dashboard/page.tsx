@@ -30,6 +30,8 @@ import { collection, query, orderBy, writeBatch, doc, serverTimestamp, getDocs, 
 import { Branch, Submission, fileTypes } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { format, parseISO } from 'date-fns';
+
 
 export default function DashboardPage() {
   const db = useFirestore();
@@ -162,12 +164,9 @@ export default function DashboardPage() {
       
       const initialFiles: Submission['files'] = fileTypes.reduce((acc, fileType) => {
         acc[fileType] = {
-          uploaded: false,
-          filename: null,
-          storageUrl: null,
-          driveFileId: null,
-          driveUrl: null,
-          uploadedAt: null,
+          files: [],
+          isComplete: false,
+          requirement: { type: 'min', value: 0, description: ''}
         };
         return acc;
       }, {} as Submission['files']);
@@ -207,6 +206,58 @@ export default function DashboardPage() {
     } finally {
       setIsStartingMonth(false);
     }
+  };
+
+  const handleExportCSV = () => {
+    if (!filteredSubmissions || filteredSubmissions.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: '내보내기 실패',
+        description: '내보낼 데이터가 없습니다.',
+      });
+      return;
+    }
+
+    const getSubmittedAt = (sub: Submission) => {
+        const dateToFormat = sub.lockedAt || sub.submittedAt;
+        if (!dateToFormat) return '-';
+        let date;
+        if (typeof dateToFormat === 'string') {
+            date = parseISO(dateToFormat);
+        } else if (dateToFormat && 'toDate' in dateToFormat) {
+            date = (dateToFormat as any).toDate();
+        } else {
+            return '-';
+        }
+        return format(date, 'yyyy-MM-dd HH:mm:ss');
+    }
+
+    const headers = ['지점명', '제출상태', '마감상태', '최종 제출시각', '제출자', '잠금상태'];
+    const rows = filteredSubmissions.map(sub => [
+      `"${sub.branchName}"`,
+      `"${sub.status}"`,
+      `"${sub.deadlineStatus || '미제출'}"`,
+      `"${getSubmittedAt(sub)}"`,
+      `"${sub.submitterName || '-'}"`,
+      `"${sub.locked ? '잠김' : '열림'}"`
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8,\uFEFF"
+      + headers.join(',') + '\n'
+      + rows.map(e => e.join(',')).join('\n');
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `${currentMonth}_제출현황.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    toast({
+      title: '내보내기 성공',
+      description: '제출 현황이 CSV 파일로 다운로드되었습니다.',
+    });
   };
 
   return (
@@ -270,7 +321,7 @@ export default function DashboardPage() {
                 </Button>
             </div>
             <div className="flex items-center gap-2">
-                <Button variant="outline">
+                <Button variant="outline" onClick={handleExportCSV}>
                   <Download className="mr-2 h-4 w-4"/>
                   전체 다운로드
                 </Button>

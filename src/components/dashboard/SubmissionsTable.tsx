@@ -143,6 +143,39 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         setUnlockTarget(null);
     }
   }
+
+  const handleDownloadAllFiles = (submission: Submission) => {
+    if (!submission.files) {
+      toast({ variant: 'destructive', title: '파일 없음', description: '다운로드할 파일이 없습니다.' });
+      return;
+    }
+
+    let downloadedCount = 0;
+    fileTypes.forEach(fileType => {
+      const category = submission.files[fileType];
+      if (category && category.files) {
+        category.files.forEach(file => {
+          if (file.storageUrl) {
+            window.open(file.storageUrl, '_blank');
+            downloadedCount++;
+          }
+        });
+      }
+    });
+
+    if (downloadedCount > 0) {
+      toast({
+        title: '다운로드 시작',
+        description: `${downloadedCount}개의 파일을 새 탭에서 열었습니다. 브라우저의 팝업 차단을 확인해주세요.`,
+      });
+    } else {
+      toast({
+        variant: 'destructive',
+        title: '파일 없음',
+        description: '다운로드 가능한 파일이 없습니다.',
+      });
+    }
+  };
   
   const getDeadlineBadge = (sub: Submission) => {
     const status = sub.deadlineStatus || '미제출';
@@ -234,7 +267,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent>
-                            <DropdownMenuItem>
+                            <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDownloadAllFiles(sub); }}>
                               <FileDown className="mr-2 h-4 w-4" />
                               <span>파일 전체 다운로드</span>
                             </DropdownMenuItem>
@@ -274,8 +307,8 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                     {fileTypes.map((type) => {
                                         const category = sub.files?.[type];
                                         const files = category?.files || [];
-                                        const isComplete = category?.isComplete;
                                         const requirement = fileRequirements[type];
+                                        const isComplete = (files.length >= requirement.value && requirement.type === 'min') || (files.length === requirement.value && requirement.type === 'exact');
 
                                         return (
                                         <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
