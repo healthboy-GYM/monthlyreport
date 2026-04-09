@@ -17,13 +17,13 @@ import { CompletionCard } from '@/components/submit/CompletionCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
-  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개 이상' },
-  '급여대장': { type: 'exact', value: 3, description: '정확히 3개' },
-  '업무일지': { type: 'exact', value: 1, description: '정확히 1개' },
-  '지출내역서': { type: 'exact', value: 1, description: '정확히 1개' },
-  '환불 리스트': { type: 'exact', value: 1, description: '정확히 1개' },
-  '미수금 관리 내역': { type: 'exact', value: 1, description: '정확히 1개' },
-  '정산표': { type: 'exact', value: 1, description: '정확히 1개' },
+  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
+  '급여대장': { type: 'exact', value: 3, description: '3개' },
+  '업무일지': { type: 'exact', value: 1, description: '1개' },
+  '지출내역서': { type: 'exact', value: 1, description: '1개' },
+  '환불 리스트': { type: 'exact', value: 1, description: '1개' },
+  '미수금 관리 내역': { type: 'exact', value: 1, description: '1개' },
+  '정산표': { type: 'exact', value: 1, description: '1개' },
 };
 
 const checkRequirement = (fileType: FileType, count: number) => {
@@ -262,7 +262,7 @@ export default function SubmitPage() {
 
 const fileDescriptions: Record<FileType, string> = {
   '사업자·예비비 계좌 거래내역': '사업자 계좌 + 세금 예비비 계좌 거래 내역',
-  '급여대장': '총페이롤, 개인페이롤, 지점 급여 리스트 통합 파일',
+  '급여대장': '총페이롤, 개인페이롤, 지점 급여 리스트 3개 파일',
   '업무일지': '이번 달 주요 업무 내역, 특이사항',
   '지출내역서': '항목별 지출 내역 (전월 16일 ~ 당월 15일)',
   '환불 리스트': '당월 환불 처리 내역',

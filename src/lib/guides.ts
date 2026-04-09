@@ -21,7 +21,7 @@ export const guides: Record<FileType, GuideInfo> = {
     ],
   },
   '급여대장': {
-    text: `아래 3가지를 하나의 파일에 포함하여 제출하세요.
+    text: `아래 3가지 파일을 각각 제출하세요.
 - 지점 총페이롤 (지점 전체 급여 합산)
 - 개인페이롤 (직원별 상세 명세)
   · 트레이너 급여 입금 내역
@@ -29,7 +29,8 @@ export const guides: Record<FileType, GuideInfo> = {
   · GX 급여 입금 내역
 - 지점 급여 리스트
 
-파일명: YY년MM월 ㅇㅇ점 급여대장`,
+총 3개의 파일을 제출해야 합니다.
+파일명 예시: YY년MM월 ㅇㅇ점 급여대장`,
     images: [
       '/guides/guide_02_급여대장_파일목록.png',
       '/guides/guide_02_급여대장_양식.png',
