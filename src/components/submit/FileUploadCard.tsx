@@ -9,6 +9,11 @@ import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
 import { GuideDialog } from './GuideDialog';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 
 interface FileUploadCardProps {
@@ -85,9 +90,16 @@ export function FileUploadCard({ fileType, description, fileNumber, fileData, on
             <CardDescription className="mt-1 ml-8">{description}</CardDescription>
           </div>
           {guideInfo && (
-            <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 text-muted-foreground" onClick={() => setShowGuide(true)}>
-                <Info className="h-4 w-4" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 text-primary hover:bg-primary/10" onClick={() => setShowGuide(true)}>
+                    <Info className="h-5 w-5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                  <p>작성 가이드 보기</p>
+              </TooltipContent>
+            </Tooltip>
           )}
         </CardHeader>
         <CardContent>
