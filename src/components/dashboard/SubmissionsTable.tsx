@@ -118,7 +118,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         });
 
         // 잠금 해제 이력을 별도 컬렉션에 기록할 수 있습니다.
-        const logData = {
+        const logData: Omit<RemindLog, 'id'> = {
             branchId: unlockTarget.id,
             branchName: unlockTarget.branchName,
             month: unlockTarget.month!,
@@ -276,7 +276,16 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             </TooltipContent>
                           </Tooltip>
                         ) : (
-                          <Unlock className="h-4 w-4 mx-auto text-green-600" />
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <div className="flex h-8 w-8 items-center justify-center">
+                                <Unlock className="h-4 w-4 text-green-600" />
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p>열림 (수정 가능)</p>
+                            </TooltipContent>
+                          </Tooltip>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
