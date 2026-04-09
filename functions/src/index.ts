@@ -483,6 +483,11 @@ export const analyzeSubmission = https.onCall(
   async (request) => {
     const { month, branchId } = request.data;
 
+    if (!process.env.GEMINI_API_KEY) {
+      console.error('GEMINI_API_KEY secret is not set.');
+      throw new https.HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
+    }
+
     // 1. 권한 확인
     if (!request.auth?.uid) {
       throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
@@ -581,7 +586,7 @@ export const analyzeSubmission = https.onCall(
     try {
         const result = await model.generateContent(prompt);
         const response = result.response;
-        const aiSummary = response.text();
+        const aiSummary = response.text;
 
         // 5. Firestore 저장
         await submissionRef.update({
@@ -592,7 +597,17 @@ export const analyzeSubmission = https.onCall(
         return { success: true, aiSummary };
     } catch(e: any) {
         console.error("Gemini API call failed:", e);
-        throw new https.HttpsError('internal', 'AI 요약 생성에 실패했습니다.');
+        let errorMessage = 'AI 요약 생성 중 서버에서 알 수 없는 오류가 발생했습니다.';
+        if (e instanceof Error) {
+            if (e.message.includes('API key not valid')) {
+                errorMessage = '설정된 Gemini API 키가 유효하지 않습니다. 관리자에게 문의하세요.';
+            } else if (e.message.includes('429')) {
+                errorMessage = 'AI 분석 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.';
+            } else {
+                errorMessage = `AI 분석 API 호출 중 오류가 발생했습니다: ${e.message}`;
+            }
+        }
+        throw new https.HttpsError('internal', errorMessage);
     }
   }
 );
