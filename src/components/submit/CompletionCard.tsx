@@ -41,7 +41,7 @@ export function CompletionCard({ submission, onReset }: CompletionCardProps) {
                         </div>
                     )}
                 </div>
-                <Button onClick={onReset}>새로운 보고서 제출</Button>
+                <Button onClick={onReset}>다른 지점 보고서 제출</Button>
             </CardContent>
             </Card>
       </div>

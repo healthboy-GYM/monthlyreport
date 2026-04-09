@@ -405,6 +405,7 @@ export const startMonthlySubmission = functions.https.onCall(
         updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
         submittedAt: null,
         lastUploadAt: null,
+        submitterName: null,
       });
     });
 

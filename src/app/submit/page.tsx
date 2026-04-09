@@ -4,7 +4,7 @@ import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
 import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Loader2, Building, AlertTriangle } from 'lucide-react';
+import { Loader2, Building, AlertTriangle, User, ArrowLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFirestore, useCollection, useDoc } from '@/firebase';
 import { uploadFile } from '@/firebase/storage';
@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DeadlineInfo } from '@/components/submit/DeadlineInfo';
 import { CompletionCard } from '@/components/submit/CompletionCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Input } from '@/components/ui/input';
 
 export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
   '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
@@ -51,6 +52,7 @@ export default function SubmitPage() {
   const { toast } = useToast();
 
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
+  const [submitterName, setSubmitterName] = useState('');
   const [files, setFiles] = useState<SubmissionFiles>(createInitialFilesState());
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,17 +76,20 @@ export default function SubmitPage() {
       const newFilesState = createInitialFilesState();
       for (const type of fileTypes) {
         const serverCategory = submissionData.files?.[type];
-        const currentFiles = serverCategory?.files || [];
-        const isComplete = checkRequirement(type, currentFiles.length);
+        if (serverCategory) {
+          const currentFiles = serverCategory.files || [];
+          const isComplete = checkRequirement(type, currentFiles.length);
 
-        newFilesState[type] = {
-          ...newFilesState[type]!,
-          ...serverCategory,
-          files: currentFiles,
-          isComplete: isComplete,
-        };
+          newFilesState[type] = {
+            ...newFilesState[type]!,
+            ...serverCategory,
+            files: currentFiles,
+            isComplete: isComplete,
+          };
+        }
       }
       setFiles(newFilesState);
+      setSubmitterName(submissionData.submitterName || '');
 
       if (submissionData.status === '완료' && submissionData.submittedAt) {
         setIsSubmitted(true);
@@ -94,6 +99,7 @@ export default function SubmitPage() {
     } else {
       setFiles(createInitialFilesState());
       setIsSubmitted(false);
+      setSubmitterName('');
     }
   }, [submissionData]);
 
@@ -133,29 +139,31 @@ export default function SubmitPage() {
             await updateDoc(subDocRef, { 
                 [fieldPath]: arrayUnion(newFileEntry),
                 lastUploadAt: serverTimestamp(),
+                submitterName: submitterName,
             });
 
             // Optimistic update for immediate UI feedback.
             setFiles(prev => {
                 const newState = { ...prev };
-                
-                // Add the new file to the correct category
                 const category = newState[fileType];
                 const newFileList = [...(category?.files || []), newFileEntry];
-                newState[fileType] = {
-                    ...category!,
-                    files: newFileList,
-                    isComplete: checkRequirement(fileType, newFileList.length)
+                
+                const updatedStateWithCompletion = {
+                    ...newState,
+                    [fileType]: {
+                        ...category!,
+                        files: newFileList,
+                    }
                 };
 
                 // Re-evaluate completion status for all categories to update overall progress
-                const finalState = { ...newState };
-                fileTypes.forEach(type => {
-                    const cat = finalState[type]!;
-                    cat.isComplete = checkRequirement(type, (cat.files || []).length);
-                });
-                
-                return finalState;
+                for (const type of fileTypes) {
+                    const category = updatedStateWithCompletion[type];
+                    if (category) {
+                        category.isComplete = checkRequirement(type, (category.files ?? []).length);
+                    }
+                }
+                return updatedStateWithCompletion;
             });
 
             toast({ title: `${fileType} 파일 추가 성공!`, description: file.name });
@@ -175,6 +183,7 @@ export default function SubmitPage() {
     try {
       await updateDoc(subDocRef, {
         submittedAt: serverTimestamp(),
+        submitterName: submitterName,
       });
       // UI will update via `useDoc` listener and show completion card
     } catch (error) {
@@ -185,8 +194,15 @@ export default function SubmitPage() {
     }
   }
 
+  const handleGoBackToBranchSelection = () => {
+    setSelectedBranch(null);
+    setFiles(createInitialFilesState());
+    setIsSubmitted(false);
+    setSubmitterName('');
+  };
+
   if (isSubmitted && submissionData) {
-    return <CompletionCard submission={submissionData} onReset={() => window.location.reload()} />;
+    return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
   }
 
   if (branchesLoading) {
@@ -232,6 +248,30 @@ export default function SubmitPage() {
         completedCategories={completedCategoriesCount}
         totalCategories={fileTypes.length}
       />
+       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <Card className="md:col-span-2">
+                <CardHeader>
+                    <CardTitle className="text-lg flex items-center gap-2">
+                        <User className="h-5 w-5 text-primary" />
+                        제출자 정보
+                    </CardTitle>
+                    <CardDescription>보고서를 제출하는 담당자분의 성함을 입력해주세요.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Input
+                        placeholder="예: 홍길동"
+                        value={submitterName}
+                        onChange={(e) => setSubmitterName(e.target.value)}
+                        disabled={isSubmitted}
+                    />
+                </CardContent>
+            </Card>
+
+            <Button variant="outline" onClick={handleGoBackToBranchSelection} className="h-14">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                지점 다시 선택
+            </Button>
+        </div>
       {submissionLoading ? (
         <div className="flex items-center justify-center h-64">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />

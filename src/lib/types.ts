@@ -49,6 +49,7 @@ export interface Submission {
   updatedAt: Timestamp | string;
   files: SubmissionFiles;
   month?: string;
+  submitterName?: string;
 }
 
 export interface Branch {

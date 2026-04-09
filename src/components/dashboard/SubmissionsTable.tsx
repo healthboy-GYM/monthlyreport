@@ -156,6 +156,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <TableHead className="w-[80px] hidden sm:table-cell">지역</TableHead>
                 <TableHead className="text-center">제출상태</TableHead>
                 <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
+                <TableHead className="hidden lg:table-cell">제출자</TableHead>
                 <TableHead className="hidden lg:table-cell">최종 제출시각</TableHead>
                 <TableHead className="text-right">액션</TableHead>
               </TableRow>
@@ -175,6 +176,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       <TableCell className="text-center hidden md:table-cell">
                         {getDeadlineBadge(sub)}
                       </TableCell>
+                      <TableCell className="hidden lg:table-cell">{sub.submitterName || '-'}</TableCell>
                       <TableCell className="hidden lg:table-cell">
                         {getSubmittedAt(sub)}
                       </TableCell>
@@ -205,7 +207,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={6} className="p-0 border-none">
+                      <TableCell colSpan={7} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
