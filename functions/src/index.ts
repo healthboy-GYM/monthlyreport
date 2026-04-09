@@ -2,7 +2,11 @@ import * as functions from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
-import { FileType, SubmissionFiles, fileTypes as appFileTypes, UploadedFile, FileCategory } from '../../src/lib/types';
+// 타입 직접 정의
+type FileType = string;
+type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
+type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; }>;
+type FileCategory = "accounting" | "worklog";
 
 
 admin.initializeApp();
@@ -10,7 +14,7 @@ const db = admin.firestore();
 const storage = admin.storage();
 
 // This must be kept in sync with the frontend version
-const fileTypes: readonly FileType[] = appFileTypes;
+const fileTypes: readonly FileType[] = fileTypes;
 
 const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number }> = {
   '사업자·예비비 계좌 거래내역': { type: 'min', value: 2 },
@@ -437,3 +441,4 @@ export const startMonthlySubmission = functions.https.onCall(
     };
   }
 );
+// node fix Thu Apr  9 04:44:34 AM UTC 2026

@@ -120,18 +120,26 @@ export default function SubmitPage() {
                 lastUploadAt: serverTimestamp(),
             });
 
-            // Update local state after successful Firestore update
+            // Optimistically update local state for immediate UI feedback
             setFiles(prev => {
-              const newCategoryFiles = [...(prev[fileType]?.files || []), newFileEntry];
-              const isComplete = checkRequirement(fileType, newCategoryFiles.length);
-              return {
-                ...prev,
-                [fileType]: {
-                  ...prev[fileType]!,
-                  files: newCategoryFiles,
-                  isComplete
+                const newState = { ...prev };
+
+                // Update the category that just received a file
+                const newCategoryFiles = [...(newState[fileType]?.files || []), newFileEntry];
+                newState[fileType] = {
+                    ...newState[fileType]!,
+                    files: newCategoryFiles,
+                };
+                
+                // Re-evaluate completion status for ALL categories
+                for (const type of fileTypes) {
+                    const category = newState[type];
+                    if (category) {
+                        category.isComplete = checkRequirement(type, category.files.length);
+                    }
                 }
-              }
+
+                return newState;
             });
 
             toast({ title: `${fileType} 파일 추가 성공!`, description: file.name });
