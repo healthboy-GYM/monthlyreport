@@ -2,13 +2,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
-import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles, FileCategory } from '@/lib/types';
+import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Loader2, Building, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFirestore, useCollection, useDoc } from '@/firebase';
 import { uploadFile } from '@/firebase/storage';
-import { collection, doc, setDoc, serverTimestamp, getDoc, query, orderBy, writeBatch, arrayUnion, updateDoc } from 'firebase/firestore';
+import { collection, doc, updateDoc, serverTimestamp, getDoc, query, orderBy, arrayUnion } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -26,7 +26,7 @@ export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: 
   '정산표': { type: 'exact', value: 1, description: '1개' },
 };
 
-const checkRequirement = (fileType: FileType, count: number) => {
+const checkRequirement = (fileType: FileType, count: number): boolean => {
   const req = fileRequirements[fileType];
   if (req.type === 'min') {
     return count >= req.value;
@@ -34,13 +34,24 @@ const checkRequirement = (fileType: FileType, count: number) => {
   return count === req.value;
 };
 
+const createInitialFilesState = (): SubmissionFiles => {
+  const initialState: SubmissionFiles = {};
+  fileTypes.forEach(type => {
+    initialState[type] = {
+      files: [],
+      isComplete: false,
+      requirement: fileRequirements[type]
+    };
+  });
+  return initialState;
+};
 
 export default function SubmitPage() {
   const db = useFirestore();
   const { toast } = useToast();
 
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
-  const [files, setFiles] = useState<SubmissionFiles>({});
+  const [files, setFiles] = useState<SubmissionFiles>(createInitialFilesState());
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -60,28 +71,29 @@ export default function SubmitPage() {
 
   useEffect(() => {
     if (submissionData) {
-      setFiles(submissionData.files || {});
+      // Merge server data with a complete initial state to prevent undefined errors
+      const newFilesState = createInitialFilesState();
+      for (const type of fileTypes) {
+          if (submissionData.files?.[type]) {
+              newFilesState[type] = submissionData.files[type];
+          }
+      }
+      setFiles(newFilesState);
+
       if (submissionData.status === '완료' && submissionData.submittedAt) {
         setIsSubmitted(true);
       } else {
         setIsSubmitted(false);
       }
     } else {
-      const initialFiles: SubmissionFiles = {};
-      fileTypes.forEach(type => {
-        initialFiles[type] = {
-          files: [],
-          isComplete: false,
-          requirement: fileRequirements[type]
-        }
-      })
-      setFiles(initialFiles);
+      // If no submission data, ensure the state is reset to the initial structure
+      setFiles(createInitialFilesState());
       setIsSubmitted(false);
     }
   }, [submissionData]);
 
   const { completedCategoriesCount, allCategoriesComplete } = useMemo(() => {
-    const completedCount = fileTypes.filter(type => files[type]?.isComplete).length;
+    const completedCount = Object.values(files).filter(category => category?.isComplete).length;
     return {
       completedCategoriesCount: completedCount,
       allCategoriesComplete: completedCount === fileTypes.length
@@ -91,14 +103,12 @@ export default function SubmitPage() {
   const handleFileUpload = async (fileType: FileType, newFiles: File[]) => {
     if (!selectedBranch || !subDocRef || newFiles.length === 0) return;
 
-    // Ensure the submission document exists before uploading
     const submissionDoc = await getDoc(subDocRef);
     if (!submissionDoc.exists()) {
         toast({ variant: 'destructive', title: '오류', description: '해당 월의 제출이 시작되지 않았습니다. 관리자에게 문의하세요.' });
         return;
     }
 
-    let uploadSuccess = true;
     for (const file of newFiles) {
         const currentFilesForType = files[fileType]?.files || [];
         const index = currentFilesForType.length;
@@ -114,38 +124,40 @@ export default function SubmitPage() {
                 uploadedAt: new Date().toISOString(),
             };
             
-            // We update firestore for each file to trigger the cloud function
             const fieldPath = `files.${fileType}.files`;
             await updateDoc(subDocRef, { 
                 [fieldPath]: arrayUnion(newFileEntry),
                 lastUploadAt: serverTimestamp(),
             });
 
-            // Optimistically update local state for immediate UI feedback
+            // Optimistically update local state for immediate UI feedback.
+            // This is complex because a cloud function also updates the document.
+            // We'll rely on the useDoc listener for the final state, but give a hint.
             setFiles(prev => {
                 const newState = { ...prev };
-
-                // Update the category that just received a file
-                const newCategoryFiles = [...(newState[fileType]?.files || []), newFileEntry];
-                newState[fileType] = {
-                    ...newState[fileType]!,
-                    files: newCategoryFiles,
-                };
-                
-                // Re-evaluate completion status for ALL categories
+                const currentCategory = newState[fileType];
+                if (currentCategory) {
+                    const newCategoryFiles = [...(currentCategory.files || []), newFileEntry];
+                    newState[fileType] = {
+                        ...currentCategory,
+                        files: newCategoryFiles,
+                        isComplete: checkRequirement(fileType, newCategoryFiles.length),
+                    };
+                }
+                 // Re-evaluate completion for all categories
+                const updatedStateWithCompletion = { ...newState };
                 for (const type of fileTypes) {
-                    const category = newState[type];
+                    const category = updatedStateWithCompletion[type];
                     if (category) {
                         category.isComplete = checkRequirement(type, category.files.length);
                     }
                 }
-
-                return newState;
+                return updatedStateWithCompletion;
             });
+
 
             toast({ title: `${fileType} 파일 추가 성공!`, description: file.name });
         } catch (error) {
-            uploadSuccess = false;
             console.error("File upload error:", error);
             toast({ variant: 'destructive', title: '업로드 실패', description: `${file.name} 업로드 중 오류가 발생했습니다.` });
             break; // Stop uploading if one file fails
@@ -159,12 +171,10 @@ export default function SubmitPage() {
     setIsSubmitting(true);
     
     try {
-      // The status will be definitively set by the cloud function upon re-evaluation
-      // But we can set submittedAt to trigger it and show completion UI
       await updateDoc(subDocRef, {
         submittedAt: serverTimestamp(),
       });
-      // UI will update via `useDoc` listener
+      // UI will update via `useDoc` listener and show completion card
     } catch (error) {
       console.error("Submit error: ", error);
       toast({ variant: 'destructive', title: '제출 실패', description: '최종 제출 중 오류가 발생했습니다.' });

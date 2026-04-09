@@ -2,29 +2,24 @@ import * as functions from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
-// 타입 직접 정의
-type FileType = string;
-type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
-type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: { type: string; value: number }; }>;
-type FileCategory = "accounting" | "worklog";
+import { FileType, fileTypes, SubmissionFiles, UploadedFile } from './types';
+
+// 타입 직접 정의 (types.ts에서 가져옴)
+const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number; description: string; }> = {
+  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
+  '급여대장': { type: 'exact', value: 3, description: '3개' },
+  '업무일지': { type: 'exact', value: 1, description: '1개' },
+  '지출내역서': { type: 'exact', value: 1, description: '1개' },
+  '환불 리스트': { type: 'exact', value: 1, description: '1개' },
+  '미수금 관리 내역': { type: 'exact', value: 1, description: '1개' },
+  '정산표': { type: 'exact', value: 1, description: '1개' },
+};
 
 
 admin.initializeApp();
 const db = admin.firestore();
 const storage = admin.storage();
 
-// This must be kept in sync with the frontend version
-const fileTypes: readonly FileType[] = ["사업자·예비비 계좌 거래내역","급여대장","업무일지","지출내역서","환불 리스트","미수금 관리 내역","정산표"];
-
-const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number }> = {
-  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2 },
-  '급여대장': { type: 'exact', value: 3 },
-  '업무일지': { type: 'exact', value: 1 },
-  '지출내역서': { type: 'exact', value: 1 },
-  '환불 리스트': { type: 'exact', value: 1 },
-  '미수금 관리 내역': { type: 'exact', value: 1 },
-  '정산표': { type: 'exact', value: 1 },
-};
 
 const checkRequirement = (fileType: FileType, count: number): boolean => {
     const req = fileRequirements[fileType];
@@ -44,7 +39,7 @@ function getDriveFolder(fileType: string): 'accounting' | 'worklog' {
 
 async function getDriveClient() {
   const keyBase64 = process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY;
-  if (!keyBase64) throw new Error('GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY 환경변수가 없습니다.');
+  if (!keyBase64) throw new Error('GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY 환경변수가 없습니다. Secret Manager에서 설정해주세요.');
 
   const keyJson = JSON.parse(
     Buffer.from(keyBase64, 'base64').toString('utf-8')
@@ -140,6 +135,8 @@ function calcDeadlineStatus(
 
 export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
   {
+    memory: '512MiB',
+    timeoutSeconds: 120,
     secrets: [
       'GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY',
       'GOOGLE_DRIVE_ROOT_FOLDER_ID',
@@ -152,13 +149,14 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     if (!filePath) return;
 
     const parts = filePath.split('/');
-    if (parts.length < 4 || parts[0] !== 'submissions') {
+    if (parts.length < 5 || parts[0] !== 'submissions') {
       console.log(`처리 대상 아님 (경로 구조 오류): ${filePath}`);
       return;
     }
-
+    
+    // 경로 구조: submissions/{month}/{branchId}/{fileType}/{indexedFilename}
     const [, month, branchId, fileType, indexedFilename] = parts;
-
+    
     if (!fileTypes.includes(fileType as FileType)) {
       console.log(`알 수 없는 파일 종류: ${fileType}`);
       return;
@@ -175,8 +173,8 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
         }
         branchName = branchDoc.data()!.name as string;
     } catch (error: any) {
-        console.error(`Firestore에서 지점 정보 조회 실패. IAM 권한을 확인하세요. serviceAccount에 'Cloud Datastore 사용자' 역할이 필요할 수 있습니다.`, error.message);
-        return;
+        console.error(`Firestore에서 지점 정보 조회 실패. 서비스 계정에 'Cloud Datastore 사용자' 역할이 필요합니다.`, error.message);
+        throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
     }
 
     const bucket = storage.bucket(event.data.bucket);
@@ -251,15 +249,15 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
         const filesData = submissionData.files as SubmissionFiles;
         const category = filesData[fileType as FileType];
         
-        if (!category) {
-            console.error(`File category '${fileType}' not found in submission doc.`);
+        if (!category || !Array.isArray(category.files)) {
+            console.error(`File category '${fileType}' 또는 files 배열이 문서에 없습니다.`);
             return;
         }
 
         const fileIndex = category.files.findIndex(f => f.filename === indexedFilename);
         
         if (fileIndex === -1) {
-            console.warn(`File with filename '${indexedFilename}' not found in Firestore for path '${filePath}'. It might have been uploaded by a client that failed to write to Firestore, or there's a name mismatch.`);
+            console.warn(`Firestore에서 filename이 '${indexedFilename}'인 파일을 찾지 못했습니다. 경로: '${filePath}'.`);
             return;
         }
 
@@ -382,9 +380,6 @@ export const startMonthlySubmission = functions.https.onCall(
     const initialFiles: SubmissionFiles = {};
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
-            count: 0,
-            required: fileRequirements[type].value,
-            uploaded: false,
             files: [],
             isComplete: false,
             requirement: fileRequirements[type],
@@ -443,4 +438,3 @@ export const startMonthlySubmission = functions.https.onCall(
     };
   }
 );
-// node fix Thu Apr  9 04:44:34 AM UTC 2026

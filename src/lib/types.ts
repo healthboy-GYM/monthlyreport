@@ -25,6 +25,7 @@ export interface FileCategory {
   requirement: {
     type: 'min' | 'exact';
     value: number;
+    description: string;
   };
 }
 

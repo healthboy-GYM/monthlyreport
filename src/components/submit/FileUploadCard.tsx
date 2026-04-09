@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { FileCategory, FileType, UploadedFile } from '@/lib/types';
-import { UploadCloud, FileText, Info, Loader2, Plus, Check, X } from 'lucide-react';
+import { FileCategory, FileType } from '@/lib/types';
+import { UploadCloud, FileText, Info, Loader2, Check, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
@@ -119,16 +119,16 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {fileCount > 0 && (
+            {fileCount > 0 && categoryData?.files && (
               <div className="space-y-2">
-                {categoryData?.files.map((file, i) => (
+                {categoryData.files.map((file, i) => (
                   <div key={i} className="flex items-center justify-between p-2.5 rounded-md bg-muted/70 border">
                     <div className="flex items-center gap-3 overflow-hidden">
                       <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
                       <div className="flex flex-col overflow-hidden">
                         <span className="font-medium text-sm truncate" title={file.filename}>{file.filename}</span>
                         <span className="text-xs text-muted-foreground">
-                            {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : file.uploadedAt.toDate(), 'yyyy-MM-dd HH:mm') : ''}
+                            {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : (file.uploadedAt as any).toDate(), 'yyyy-MM-dd HH:mm') : ''}
                         </span>
                       </div>
                     </div>
