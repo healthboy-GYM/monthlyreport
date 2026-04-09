@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Send, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, RemindLog, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -38,6 +38,7 @@ import { doc, updateDoc, serverTimestamp, addDoc, collection } from 'firebase/fi
 import { Separator } from '../ui/separator';
 import { FinancialSummary } from './FinancialSummary';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -72,6 +73,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [reminderTarget, setReminderTarget] = useState<Submission | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
+  const [lockTarget, setLockTarget] = useState<Submission | null>(null);
   const { toast } = useToast();
   const db = useFirestore();
   const { user: adminUser } = useUser();
@@ -144,6 +146,46 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         setUnlockTarget(null);
     }
   }
+
+  const handleLockSubmission = async () => {
+    if (!lockTarget || !db) return;
+
+    const month = lockTarget.month;
+    if (!month) {
+        toast({
+            variant: 'destructive',
+            title: '오류',
+            description: '제출 월 정보가 없습니다.'
+        });
+        setLockTarget(null);
+        return;
+    }
+
+    const subDocRef = doc(db, 'submissions', month, 'data', lockTarget.id);
+    
+    try {
+        await updateDoc(subDocRef, {
+            locked: true,
+            lockedAt: serverTimestamp(),
+        });
+
+        toast({
+            title: "잠금 완료",
+            description: `${lockTarget.branchName} 지점의 제출을 잠갔습니다.`
+        });
+
+    } catch (error) {
+        console.error("Lock error: ", error);
+        toast({
+            variant: 'destructive',
+            title: '잠금 실패',
+            description: '처리 중 오류가 발생했습니다.'
+        })
+    } finally {
+        setLockTarget(null);
+    }
+  }
+
 
   const handleDownloadAllFiles = (submission: Submission) => {
     if (!submission.files) {
@@ -228,6 +270,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-[40px]"></TableHead>
                 <TableHead>지점명</TableHead>
                 <TableHead className="text-center w-[120px]">제출상태</TableHead>
                 <TableHead className="text-center hidden md:table-cell">마감상태</TableHead>
@@ -240,7 +283,12 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             <TableBody>
               {submissions.map((sub) => (
                 <React.Fragment key={sub.id}>
-                    <TableRow className="cursor-pointer hover:bg-muted/50" data-state={openRow === sub.id ? 'open' : 'closed'} onClick={() => toggleRow(sub.id)}>
+                    <TableRow data-state={openRow === sub.id ? 'open' : 'closed'} >
+                      <TableCell className="p-0">
+                         <Button variant="ghost" size="icon" onClick={() => toggleRow(sub.id)} className="mx-auto">
+                            <ChevronRight className={cn("h-4 w-4 transition-transform", openRow === sub.id && "rotate-90")} />
+                        </Button>
+                      </TableCell>
                         <TableCell className="font-medium">{sub.branchName}</TableCell>
                       <TableCell className="text-center">
                         <Badge variant="outline" className={statusStyles[sub.status]}>
@@ -256,28 +304,33 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                         {getSubmittedAt(sub)}
                       </TableCell>
                       <TableCell className="text-center">
-                        {sub.locked ? (
-                          <Tooltip>
+                        <Tooltip>
                             <TooltipTrigger asChild>
-                              <Badge
+                                <Badge
                                 variant="outline"
-                                className="cursor-pointer border-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                                onClick={(e) => { e.stopPropagation(); setUnlockTarget(sub); }}
-                              >
-                                <Lock className="mr-1 h-3 w-3" />
-                                잠김
-                              </Badge>
+                                className={cn(
+                                    "cursor-pointer",
+                                    sub.locked
+                                    ? "border-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    : "border-green-300 bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                                )}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (sub.locked) {
+                                    setUnlockTarget(sub);
+                                    } else {
+                                    setLockTarget(sub);
+                                    }
+                                }}
+                                >
+                                {sub.locked ? <Lock className="mr-1 h-3 w-3" /> : <Unlock className="mr-1 h-3 w-3" />}
+                                {sub.locked ? "잠김" : "열림"}
+                                </Badge>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p>클릭하여 잠금 해제</p>
+                                {sub.locked ? <p>클릭하여 잠금 해제</p> : <p>클릭하여 잠금</p>}
                             </TooltipContent>
-                          </Tooltip>
-                        ) : (
-                           <Badge variant="outline" className="border-green-300 bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300">
-                              <Unlock className="mr-1 h-3 w-3" />
-                              열림
-                            </Badge>
-                        )}
+                        </Tooltip>
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -306,7 +359,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={7} className="p-0 border-none">
+                      <TableCell colSpan={8} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
@@ -385,6 +438,20 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             <AlertDialogFooter>
                 <AlertDialogCancel>취소</AlertDialogCancel>
                 <AlertDialogAction onClick={handleUnlockSubmission}>확인 및 잠금 해제</AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+       <AlertDialog open={!!lockTarget} onOpenChange={() => setLockTarget(null)}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>{lockTarget?.branchName} 제출을 잠그시겠습니까?</AlertDialogTitle>
+                <AlertDialogDescription>
+                    제출을 잠그면 해당 지점에서 더 이상 파일을 수정하거나 제출할 수 없게 됩니다.
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleLockSubmission}>확인 및 잠금</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
