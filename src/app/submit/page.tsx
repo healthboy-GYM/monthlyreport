@@ -29,6 +29,7 @@ export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: 
 
 const checkRequirement = (fileType: FileType, count: number): boolean => {
   const req = fileRequirements[fileType];
+  if (!req) return false;
   if (req.type === 'min') {
     return count >= req.value;
   }
@@ -88,28 +89,26 @@ export default function SubmitPage() {
       }
       setFiles(newFilesState);
       setSubmitterName(submissionData.submitterName || '');
-    } else {
+    } else if (!submissionLoading) { // Only reset if not loading and no data
       setFiles(createInitialFilesState());
       setSubmitterName('');
     }
-  }, [submissionData]);
+  }, [submissionData, submissionLoading]);
 
   const { completedCategoriesCount, allCategoriesComplete } = useMemo(() => {
-    const completedCount = Object.values(files).filter(category => {
-        if (!category) return false;
-        return checkRequirement(category.requirement.type as FileType, category.files?.length ?? 0);
-    }).length;
+    const fileTypesArray = Object.keys(fileRequirements) as FileType[];
     
-    const allComplete = Object.keys(fileRequirements).every(type => {
-        const fileType = type as FileType;
-        const category = files[fileType];
-        return checkRequirement(fileType, category?.files?.length ?? 0);
-    });
+    const completedCount = fileTypesArray.filter(fileType => {
+      const category = files[fileType];
+      return checkRequirement(fileType, category?.files?.length ?? 0);
+    }).length;
+
+    const allComplete = completedCount === fileTypesArray.length;
 
     return {
       completedCategoriesCount: completedCount,
-      allCategoriesComplete: allComplete
-    }
+      allCategoriesComplete: allComplete,
+    };
   }, [files]);
   
   const handleFileUpload = async (fileType: FileType, newFiles: File[]) => {
@@ -233,8 +232,7 @@ export default function SubmitPage() {
 
   const handleGoBackToBranchSelection = () => {
     setSelectedBranch(null);
-    setFiles(createInitialFilesState());
-    setSubmitterName('');
+    // State will be reset by the useEffect when selectedBranch becomes null
   };
   
   if (branchesLoading) {
@@ -273,7 +271,7 @@ export default function SubmitPage() {
 
   const isLocked = submissionData?.locked === true;
 
-  if (submissionData?.status === '완료' || (isLocked && submissionData?.submittedAt)) {
+  if (submissionData && isLocked) {
     return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
   }
   
