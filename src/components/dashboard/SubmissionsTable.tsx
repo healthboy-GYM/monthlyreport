@@ -37,6 +37,7 @@ import { useUser, useFirestore } from '@/firebase';
 import { doc, updateDoc, serverTimestamp, addDoc, collection } from 'firebase/firestore';
 import { Separator } from '../ui/separator';
 import { FinancialSummary } from './FinancialSummary';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -254,10 +255,29 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       <TableCell className="hidden lg:table-cell">
                         {getSubmittedAt(sub)}
                       </TableCell>
-                      <TableCell className="text-center">
-                        {sub.locked ? 
-                            <Lock className="h-4 w-4 mx-auto text-muted-foreground" /> : 
-                            <Unlock className="h-4 w-4 mx-auto text-green-600" />}
+                      <TableCell className="text-center w-[80px]">
+                        {sub.locked ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 mx-auto"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setUnlockTarget(sub);
+                                }}
+                              >
+                                <Lock className="h-4 w-4 text-muted-foreground" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p>제출 잠금 해제</p>
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          <Unlock className="h-4 w-4 mx-auto text-green-600" />
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -292,12 +312,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
                                 <div className="flex justify-between items-center mb-3">
                                     <h4 className="font-semibold text-base">{sub.branchName} 제출 상세</h4>
-                                    {sub.locked && (
-                                        <Button variant="outline" size="sm" onClick={() => setUnlockTarget(sub)}>
-                                            <Unlock className="mr-2 h-4 w-4" />
-                                            잠금 해제
-                                        </Button>
-                                    )}
                                 </div>
                                 {sub.status === '미제출' ? (
                                     <p className="text-muted-foreground text-sm">해당 월의 제출 내역이 없습니다.</p>
@@ -308,17 +322,17 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                         const category = sub.files?.[type];
                                         const files = category?.files || [];
                                         const requirement = fileRequirements[type];
-                                        const isComplete = (files.length >= requirement.value && requirement.type === 'min') || (files.length === requirement.value && requirement.type === 'exact');
+                                        const isComplete = requirement && ((files.length >= requirement.value && requirement.type === 'min') || (files.length === requirement.value && requirement.type === 'exact'));
 
                                         return (
-                                        <div key={type} className={`p-3 rounded-lg flex flex-col gap-2`}>
+                                        <div key={type} className={'p-3 rounded-lg flex flex-col gap-2'}>
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2">
                                                 {isComplete ? <CheckCircle2 className="h-5 w-5 text-green-600"/> : <XCircle className="h-5 w-5 text-red-600"/>}
                                                 <p className="font-semibold text-sm truncate">{type}</p>
                                             </div>
                                             <Badge variant="outline" className={isComplete ? "border-green-300" : "border-red-300"}>
-                                                {files.length} / {requirement.value}{requirement.type === 'min' ? '+' : ''}
+                                                {files.length} / {requirement?.value}{requirement?.type === 'min' ? '+' : ''}
                                             </Badge>
                                         </div>
                                         {files.length > 0 ? (
