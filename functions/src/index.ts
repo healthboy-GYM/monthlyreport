@@ -1,11 +1,16 @@
 import * as functions from 'firebase-functions/v2';
+import { https } from 'firebase-functions/v2';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
+import * as XLSX from 'xlsx';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+
 // 타입 직접 정의
 type FileType = string;
 type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
-type SubmissionFiles = Record<string, { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: any; }>;
+type FileCategory = { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: any; };
+type SubmissionFiles = Record<FileType, FileCategory>;
 const fileTypes: readonly string[] = ['사업자·예비비 계좌 거래내역','급여대장','업무일지','지출내역서','환불 리스트','미수금 관리 내역','정산표'];
 
 // 타입 직접 정의 (types.ts에서 가져옴)
@@ -138,6 +143,14 @@ function calcDeadlineStatus(
       daysOverdue: days,
     };
   }
+}
+
+function getPathFromStorageUrl(url: string): string {
+    const urlObject = new URL(url);
+    const pathName = urlObject.pathname;
+    // Firebase storage URL path is /v0/b/BUCKET_NAME/o/URL_ENCODED_PATH
+    const path = pathName.substring(pathName.indexOf('/o/') + 3);
+    return decodeURIComponent(path);
 }
 
 export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
@@ -393,7 +406,7 @@ export const startMonthlySubmission = functions.https.onCall(
       .where('active', '==', true)
       .get();
 
-    const initialFiles: SubmissionFiles = {};
+    const initialFiles: Partial<SubmissionFiles> = {};
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
             files: [],
@@ -457,5 +470,129 @@ export const startMonthlySubmission = functions.https.onCall(
       deadline: deadline.toDate().toISOString(),
       message : `${month} 제출 시작 완료 (${branchSnap.docs.length}개 지점)`,
     };
+  }
+);
+
+
+export const analyzeSubmission = https.onCall(
+  {
+    memory: '512MiB',
+    timeoutSeconds: 120,
+    secrets: ['GEMINI_API_KEY'],
+  },
+  async (request) => {
+    const { month, branchId } = request.data;
+
+    // 1. 권한 확인
+    if (!request.auth?.uid) {
+      throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new https.HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+    }
+
+    // 2. Firestore에서 파일 URL 조회
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    const submissionDoc = await submissionRef.get();
+    if (!submissionDoc.exists) {
+      throw new https.HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
+    }
+    const submissionData = submissionDoc.data()!;
+
+    // 3. 분석 대상 파일 다운로드 및 텍스트 변환
+    const targetFiles = ['지출내역서', '미수금 관리 내역', '급여대장'];
+    const fileTexts: Record<string, string> = {};
+
+    for (const fileType of targetFiles) {
+      const fileCategory = submissionData.files[fileType];
+      if (!fileCategory?.files?.length) continue;
+
+      // 이미지 파일은 분석에서 제외 (엑셀 파일만 처리)
+      const excelFile = fileCategory.files.find(
+          (f: UploadedFile) => f.filename.endsWith('.xlsx') || f.filename.endsWith('.xls')
+      );
+      if (!excelFile) continue;
+
+      try {
+        const filePath = getPathFromStorageUrl(excelFile.storageUrl);
+        const file = storage.bucket().file(filePath);
+        const [buffer] = await file.download();
+
+        const workbook = XLSX.read(buffer, { type: 'buffer' });
+        let text = '';
+        workbook.SheetNames.forEach(sheetName => {
+          const sheet = workbook.Sheets[sheetName];
+          text += `[${sheetName}]\n`;
+          text += XLSX.utils.sheet_to_csv(sheet) + '\n';
+        });
+
+        // 개인정보 마스킹 및 텍스트 길이 제한
+        text = text
+          .replace(/\d{6}-[1-4]\d{6}/g, '******-*******') // 주민번호
+          .replace(/\d{3}-\d{2,3}-\d{6,}/g, '***-**-******') // 계좌번호
+          .replace(/\d{4}-\d{4}-\d{4}-\d{4}/g, '****-****-****-****') // 카드번호
+          .slice(0, 10000); // 토큰 제한
+
+        fileTexts[fileType] = text;
+
+      } catch (e) {
+          console.error(`Error processing file ${fileType} for ${branchId}:`, e);
+          // 개별 파일 처리 실패 시 계속 진행
+      }
+    }
+
+    // 4. Gemini API 호출
+    if (Object.keys(fileTexts).length === 0) {
+        throw new https.HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
+    }
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash"});
+
+    const prompt = `
+      다음은 헬스보이짐 ${submissionData.branchName}의 ${month} 재무 자료입니다.
+      아래 항목을 한국어로 간결하게 분석해 주세요.
+      숫자는 반드시 원(₩) 단위로 표시하세요.
+
+      분석 항목:
+      1. 총 지출액과 주요 항목 TOP 3
+      2. 전월과 비교할 수 없는 경우 항목별 비중만 분석
+      3. 미수금 현황 (PT/FC 구분, 합계)
+      4. 급여 총액과 인원 수
+      5. 주의가 필요한 이상 항목 (있는 경우만)
+
+      [지출내역서]
+      ${fileTexts['지출내역서'] || '데이터 없음'}
+
+      [미수금 내역]
+      ${fileTexts['미수금 관리 내역'] || '데이터 없음'}
+
+      [급여대장]
+      ${fileTexts['급여대장'] || '데이터 없음'}
+
+      응답 형식:
+      💰 지출 요약: (2-3줄)
+      💳 미수금: (1-2줄)
+      👥 급여: (1줄)
+      ⚠️ 주의사항: (있으면 1-2줄, 없으면 생략)
+    `;
+
+    try {
+        const result = await model.generateContent(prompt);
+        const response = result.response;
+        const aiSummary = response.text();
+
+        // 5. Firestore 저장
+        await submissionRef.update({
+          aiSummary,
+          aiAnalyzedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+        return { success: true, aiSummary };
+    } catch(e: any) {
+        console.error("Gemini API call failed:", e);
+        throw new https.HttpsError('internal', 'AI 요약 생성에 실패했습니다.');
+    }
   }
 );

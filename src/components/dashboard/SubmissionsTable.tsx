@@ -97,7 +97,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     if (!unlockTarget || !db || !adminUser) return;
 
     const subDocRef = doc(db, 'submissions', unlockTarget.month!, 'data', unlockTarget.id);
-    const logsRef = collection(db, 'remindLogs');
     
     try {
         await updateDoc(subDocRef, {
@@ -106,15 +105,16 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             unlockedBy: adminUser.displayName || adminUser.email,
         });
 
-        const logMessage: Omit<RemindLog, 'phone'> = {
+        // 잠금 해제 이력을 별도 컬렉션에 기록할 수 있습니다.
+        const logData = {
             branchId: unlockTarget.id,
             branchName: unlockTarget.branchName,
             month: unlockTarget.month!,
+            type: '잠금해제',
+            messageContent: `관리자(${adminUser.displayName || adminUser.email})가 제출을 잠금 해제했습니다.`,
             sentAt: serverTimestamp(),
-            type: "잠금해제",
-            messageContent: `관리자(${adminUser.displayName || adminUser.email})가 ${unlockTarget.branchName} 지점의 ${unlockTarget.month} 제출 건을 잠금 해제했습니다.`
-        }
-        await addDoc(logsRef, logMessage);
+        };
+        await addDoc(collection(db, 'remindLogs'), logData);
 
         toast({
             title: "잠금 해제 완료",

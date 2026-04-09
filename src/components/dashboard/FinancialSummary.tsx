@@ -6,9 +6,8 @@ import { Bot, Loader2, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useToast } from "@/hooks/use-toast";
 import { Submission } from '@/lib/types';
-import { analyzeFinancials } from '@/ai/flows/admin-financial-summary';
-import { useFirestore } from '@/firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { useFirebaseApp } from '@/firebase';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { format, parseISO } from 'date-fns';
 
 interface FinancialSummaryProps {
@@ -19,11 +18,11 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useToast();
-  const db = useFirestore();
+  const app = useFirebaseApp();
 
   const handleAnalyze = async () => {
-    if (!submission.month || !submission.id || !db) {
-      setError('필수 정보(제출 월, 지점 ID)가 없습니다.');
+    if (!submission.month || !submission.id || !app) {
+      setError('필수 정보(제출 월, 지점 ID)가 없거나 Firebase 앱이 초기화되지 않았습니다.');
       return;
     }
     
@@ -31,22 +30,30 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
     setError('');
     
     try {
-      const result = await analyzeFinancials({ submissionId: submission.id, month: submission.month });
+      const functions = getFunctions(app, 'asia-northeast3'); // 리전 명시
+      const analyzeSubmission = httpsCallable(functions, 'analyzeSubmission');
 
-      const subDocRef = doc(db, 'submissions', submission.month, 'data', submission.id);
-      await updateDoc(subDocRef, {
-        aiSummary: result.summary,
-        aiAnalyzedAt: serverTimestamp()
+      await analyzeSubmission({ 
+          month: submission.month, 
+          branchId: submission.id 
       });
 
+      // The UI will update automatically via the onSnapshot listener in SubmissionsTable
+      // so we don't need to manually set the state here.
+
       toast({
-        title: "AI 분석 완료",
-        description: `${submission.branchName}의 재무 요약이 생성되었습니다.`
+        title: "AI 분석 요청 성공",
+        description: `${submission.branchName}의 재무 요약 분석이 시작되었습니다. 잠시 후 결과가 표시됩니다.`
       });
 
     } catch (e: any) {
       console.error('AI analysis failed:', e);
-      setError('AI 요약 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      setError(e.message || 'AI 요약 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      toast({
+        variant: "destructive",
+        title: "AI 분석 실패",
+        description: e.message || '오류가 발생했습니다.'
+      })
     } finally {
       setIsLoading(false);
     }
@@ -91,7 +98,7 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
       {isLoading ? (
          <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground p-4">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
-            <p className="text-sm">AI가 재무 자료를 분석하고 있습니다...</p>
+            <p className="text-sm">Gemini가 재무 자료를 분석하고 있습니다...</p>
          </div>
       ) : error ? (
         <Alert variant="destructive">
