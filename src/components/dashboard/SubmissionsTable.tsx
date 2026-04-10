@@ -74,7 +74,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
   const [lockTarget, setLockTarget] = useState<Submission | null>(null);
-  const [smsTarget, setSmsTarget] = useState<Submission | null>(null);
+  const [notificationTarget, setNotificationTarget] = useState<Submission | null>(null);
 
   const { toast } = useToast();
   const db = useFirestore();
@@ -327,11 +327,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSmsTarget(sub);
+                                setNotificationTarget(sub);
                               }}
                             >
                               <MessageSquare className="mr-2 h-4 w-4" />
-                              <span>수동 SMS 발송</span>
+                              <span>수동 알림톡 발송</span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -390,11 +390,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           </Table>
       </div>
       
-      {smsTarget && (
+      {notificationTarget && (
         <SendSmsDialog 
-          submission={smsTarget}
-          open={!!smsTarget}
-          onOpenChange={() => setSmsTarget(null)}
+          submission={notificationTarget}
+          open={!!notificationTarget}
+          onOpenChange={() => setNotificationTarget(null)}
         />
       )}
 

@@ -115,7 +115,8 @@
         "message": { "type": "string" },
         "sentAt": { "type": "string", "format": "date-time" },
         "success": { "type": "boolean" },
-        "sentBy": { "type": "string" }
+        "sentBy": { "type": "string" },
+        "tplCode": { "type": "string", "description": "알림톡 템플릿 코드" }
       },
       "required": ["type", "branchName", "phone", "sentAt", "success", "sentBy"]
     }
