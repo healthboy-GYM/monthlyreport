@@ -9,9 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
-import { Loader2 } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Loader2, MessageSquareWarning } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useFirebaseApp } from "@/firebase"
 import { getFunctions, httpsCallable } from "firebase/functions"
@@ -25,24 +24,16 @@ interface SendSmsDialogProps {
 }
 
 export function SendSmsDialog({ submission, open, onOpenChange }: SendSmsDialogProps) {
-  const [message, setMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const app = useFirebaseApp();
   const { toast } = useToast();
 
   const branchName = submission.branchName;
-
-  useEffect(() => {
-    if (!open) {
-      setMessage('');
-    }
-  }, [open]);
+  const month = submission.month || '';
+  const [, mon] = month.split('-');
+  const messagePreview = `${branchName} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
 
   const handleSend = async () => {
-    if (!message.trim()) {
-        toast({ variant: 'destructive', title: '오류', description: '메시지를 입력해주세요.' });
-        return;
-    }
     if (!app) {
         toast({ variant: 'destructive', title: '오류', description: 'Firebase 앱이 초기화되지 않았습니다.' });
         return;
@@ -56,7 +47,6 @@ export function SendSmsDialog({ submission, open, onOpenChange }: SendSmsDialogP
         
         await sendManualAlimtalk({ 
             branchId: submission.id,
-            message: message,
             month: submission.month 
         });
 
@@ -78,22 +68,19 @@ export function SendSmsDialog({ submission, open, onOpenChange }: SendSmsDialogP
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>수동 알림톡 발송</DialogTitle>
+          <DialogTitle>수동 독려 알림톡 발송</DialogTitle>
           <DialogDescription>
-            {branchName}({submission.id})으로 알림톡 메시지를 보냅니다.
+            {branchName} 지점으로 아래 내용의 독려 알림톡을 발송합니다.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-6 py-4">
-            <div className="grid gap-2">
-                <Label htmlFor="message">메시지 내용</Label>
-                <Textarea 
-                    id="message"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="알림톡 템플릿에 맞춰 내용을 입력하세요."
-                    className="min-h-[120px]"
-                />
-            </div>
+        <div className="py-4">
+            <Alert variant="default" className="bg-muted/50">
+                <MessageSquareWarning className="h-4 w-4" />
+                <AlertTitle>발송될 메시지 내용</AlertTitle>
+                <AlertDescription className="whitespace-pre-wrap font-mono text-sm">
+                    {messagePreview}
+                </AlertDescription>
+            </Alert>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>

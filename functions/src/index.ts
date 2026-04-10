@@ -609,7 +609,7 @@ export const analyzeSubmission = https.onCall(
     try {
         const result = await model.generateContent(prompt);
         const response = result.response;
-        const aiSummary = response.text;
+        const aiSummary = response.text();
 
         // 5. Firestore 저장
         await submissionRef.update({
@@ -920,9 +920,9 @@ export const sendManualAlimtalk = https.onCall(
       throw new HttpsError('permission-denied', '관리자만 발송 가능');
     }
 
-    const { branchId, message, month } = request.data;
-    if (!message?.trim()) {
-      throw new HttpsError('invalid-argument', '메시지를 입력해 주세요');
+    const { branchId, month } = request.data;
+    if (!month) {
+      throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
     }
 
     // 지점 정보 조회
@@ -931,6 +931,9 @@ export const sendManualAlimtalk = https.onCall(
     if (!branch?.phone) {
       throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
     }
+
+    const [, mon] = month.split('-');
+    const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
 
     try {
         await sendAlimtalk({
