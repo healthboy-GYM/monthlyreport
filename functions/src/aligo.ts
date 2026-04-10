@@ -12,7 +12,7 @@ interface AlimtalkParams {
 export async function sendAlimtalk(params: AlimtalkParams): Promise<void> {
   const formData = new URLSearchParams();
   formData.append('apikey',      process.env.ALIGO_API_KEY!);
-  formData.append('userid',      process.env.ALIGO_USER_ID!);
+  formData.append('user_id',     process.env.ALIGO_USER_ID!);
   formData.append('senderkey',   SENDER_KEY);
   formData.append('tpl_code',    params.tplCode);
   formData.append('sender',      process.env.ALIGO_SENDER_PHONE!);
@@ -54,7 +54,7 @@ export async function sendAlimtalkBulk(
 
     const formData = new URLSearchParams();
     formData.append('apikey',    process.env.ALIGO_API_KEY!);
-    formData.append('userid',    process.env.ALIGO_USER_ID!);
+    formData.append('user_id',    process.env.ALIGO_USER_ID!);
     formData.append('senderkey', SENDER_KEY);
     formData.append('tpl_code',  tplCode);
     formData.append('sender',    process.env.ALIGO_SENDER_PHONE!);

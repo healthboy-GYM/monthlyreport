@@ -679,8 +679,19 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
             success: true,
             sentBy: 'system'
         });
-    } catch(e) {
+    } catch(e: any) {
         console.error(`[Alimtalk] SubmitComplete send failed for ${branch.name}`, e);
+        await db.collection('smsLogs').add({
+            type: 'complete',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message: `발송 실패: ${e.message}`,
+            tplCode: 'UG_9088',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: false,
+            sentBy: 'system'
+        });
     }
   }
 );
@@ -725,8 +736,19 @@ export const sendUnlockNotification = onDocumentUpdated(
             success: true,
             sentBy: 'system'
         });
-    } catch(e) {
+    } catch(e: any) {
         console.error(`[Alimtalk] Unlock notification send failed for ${branch.name}`, e);
+         await db.collection('smsLogs').add({
+            type: 'unlock',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message: `발송 실패: ${e.message}`,
+            tplCode: 'UG_9094',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: false,
+            sentBy: 'system'
+        });
     }
   }
 );
@@ -763,13 +785,6 @@ export const sendDeadlineReminder = onSchedule(
 
       const message = `${branch.name} 담당자님, ${year}년 ${mon}월 보고서 마감이 ${dLabel}입니다.\n미제출 항목을 확인하고 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
       receivers.push({ phone: branch.phone, name:  branch.name, message });
-
-      // Log individually for tracking
-      await db.collection('smsLogs').add({
-        type: 'reminder', branchName: branch.name, phone: branch.phone,
-        month, message, tplCode: 'UG_9091', sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        success: true, sentBy: 'system'
-      });
     }
 
     if (receivers.length === 0) return;
@@ -783,11 +798,31 @@ export const sendDeadlineReminder = onSchedule(
     try {
         for (const chunk of chunks) {
           await sendAlimtalkBulk(chunk, 'UG_9091', '보고서 마감 알림');
+          const batch = db.batch();
+          for (const receiver of chunk) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'reminder', branchName: receiver.name, phone: receiver.phone,
+                month, message: receiver.message, tplCode: 'UG_9091',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy: 'system'
+            });
+          }
+          await batch.commit();
           await new Promise(r => setTimeout(r, 1000));
         }
         console.log(`마감 알림 발송: ${receivers.length}명 (${dLabel})`);
-    } catch(e) {
+    } catch(e: any) {
         console.error(`[Alimtalk] Deadline reminder bulk send failed.`, e);
+        const batch = db.batch();
+        for (const receiver of receivers) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'reminder', branchName: receiver.name, phone: receiver.phone,
+                month, message: `발송 실패: ${e.message}`, tplCode: 'UG_9091',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: false, sentBy: 'system'
+            });
+        }
+        await batch.commit();
     }
   }
 );
@@ -823,12 +858,6 @@ export const sendOverdueNotification = onSchedule(
 
       const message = `${branch.name} ${year}년 ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
       receivers.push({ phone: branch.phone, name: branch.name, message });
-
-      await db.collection('smsLogs').add({
-        type: 'overdue', branchName: branch.name, phone: branch.phone,
-        month: month, message: message, tplCode: 'UG_9092', sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        success: true, sentBy: 'system'
-      });
     }
     
     if (receivers.length === 0) return;
@@ -841,10 +870,30 @@ export const sendOverdueNotification = onSchedule(
     try {
         for (const chunk of chunks) {
           await sendAlimtalkBulk(chunk, 'UG_9092', '보고서 마감 초과 안내');
+          const batch = db.batch();
+          for (const receiver of chunk) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'overdue', branchName: receiver.name, phone: receiver.phone,
+                month, message: receiver.message, tplCode: 'UG_9092',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy: 'system'
+            });
+          }
+          await batch.commit();
           await new Promise(r => setTimeout(r, 1000));
         }
-    } catch(e) {
+    } catch(e: any) {
         console.error(`[Alimtalk] Overdue notification bulk send failed.`, e);
+        const batch = db.batch();
+        for (const receiver of receivers) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'overdue', branchName: receiver.name, phone: receiver.phone,
+                month, message: `발송 실패: ${e.message}`, tplCode: 'UG_9092',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: false, sentBy: 'system'
+            });
+        }
+        await batch.commit();
     }
   }
 );
@@ -883,30 +932,35 @@ export const sendManualAlimtalk = https.onCall(
       throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
     }
 
-    // SMS 발송
-    await sendAlimtalk({
-        receiver: branch.phone,
-        tplCode: 'UG_9095',
-        subject: '헬스보이짐 안내',
-        message,
-        failMsg: `[헬스보이짐] ${message}`,
-    });
+    try {
+        await sendAlimtalk({
+            receiver: branch.phone,
+            tplCode: 'UG_9095',
+            subject: '헬스보이짐 안내',
+            message,
+            failMsg: `[헬스보이짐] ${message}`,
+        });
 
-    // 발송 이력 저장
-    const adminData = adminDoc.data();
-    await db.collection('smsLogs').add({
-      type      : 'manual',
-      branchId,
-      branchName: branch.name,
-      phone     : branch.phone,
-      month,
-      message,
-      tplCode   : 'UG_9095',
-      sentAt    : admin.firestore.FieldValue.serverTimestamp(),
-      success   : true,
-      sentBy    : adminData?.name || adminData?.email || '관리자',
-    });
+        // 발송 이력 저장
+        const adminData = adminDoc.data();
+        await db.collection('smsLogs').add({
+          type      : 'manual',
+          branchId,
+          branchName: branch.name,
+          phone     : branch.phone,
+          month,
+          message,
+          tplCode   : 'UG_9095',
+          sentAt    : admin.firestore.FieldValue.serverTimestamp(),
+          success   : true,
+          sentBy    : adminData?.name || adminData?.email || '관리자',
+        });
 
-    return { success: true };
+        return { success: true };
+    } catch (e: any) {
+        console.error(`[Alimtalk] Manual send to ${branch.name} failed`, e);
+        // Do not log to DB on failure, just throw a clear error to the client
+        throw new HttpsError('internal', e.message || '알림톡 발송 중 서버 오류가 발생했습니다.');
+    }
   }
 );
