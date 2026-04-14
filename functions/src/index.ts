@@ -1,6 +1,7 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https, HttpsError } from 'firebase-functions/v2';
+import { https } from 'firebase-functions/v2';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
