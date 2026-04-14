@@ -36,9 +36,9 @@ export function AddAdminDialog() {
 
     try {
         const functions = getFunctions(app);
-        const createAdminAccount = httpsCallable(functions, 'createAdminAccount');
+        const createAdminAccountFn = httpsCallable(functions, 'createAdminAccount');
         
-        await createAdminAccount({ name, email, role });
+        await createAdminAccountFn({ name, email, role });
 
         await sendPasswordResetEmail(auth, email);
         

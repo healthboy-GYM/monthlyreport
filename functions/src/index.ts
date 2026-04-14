@@ -1,6 +1,7 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https, HttpsError } from 'firebase-functions/v2';
+import { https } from 'firebase-functions/v2';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
@@ -384,16 +385,7 @@ async function updateMonthlyStats(month: string): Promise<void> {
 }
 
 export const startMonthlySubmission = functions.https.onCall(
-  { 
-    secrets: [],
-    cors: [
-      "https://hbportal.web.app",
-      "https://studio--healthboy-branches.us-central1.hosted.app",
-      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
-      "http://localhost:3000",
-      "http://localhost:9002",
-    ]
-  },
+  { secrets: [] },
   async (request) => {
     try {
       if (!request.auth?.uid) {
@@ -424,6 +416,9 @@ export const startMonthlySubmission = functions.https.onCall(
       fileTypes.forEach((type: FileType) => {
           initialFiles[type] = {
               files: [],
+              count: 0,
+              required: fileRequirements[type].value,
+              uploaded: false,
               isComplete: false,
               requirement: fileRequirements[type],
           };
@@ -497,13 +492,6 @@ export const analyzeSubmission = https.onCall(
     memory: '512MiB',
     timeoutSeconds: 120,
     secrets: ['GEMINI_API_KEY'],
-    cors: [
-      "https://hbportal.web.app",
-      "https://studio--healthboy-branches.us-central1.hosted.app",
-      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
-      "http://localhost:3000",
-      "http://localhost:9002",
-    ]
   },
   async (request) => {
     const { month, branchId } = request.data;
@@ -903,13 +891,6 @@ export const sendOverdueNotification = onSchedule(
 export const sendManualAlimtalk = https.onCall(
   {
     secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
-    cors: [
-      "https://hbportal.web.app",
-      "https://studio--healthboy-branches.us-central1.hosted.app",
-      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
-      "http://localhost:3000",
-      "http://localhost:9002",
-    ]
   },
   async (request) => {
     // 관리자 권한 확인
@@ -971,16 +952,7 @@ export const sendManualAlimtalk = https.onCall(
 
 
 export const createAdminAccount = https.onCall(
-  {
-    secrets: [], // No secrets needed for auth/firestore admin ops
-    cors: [
-      "https://hbportal.web.app",
-      "https://studio--healthboy-branches.us-central1.hosted.app",
-      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
-      "http://localhost:3000",
-      "http://localhost:9002",
-    ]
-  },
+  { secrets: [] },
   async (request) => {
     const callerUid = request.auth?.uid;
     if (!callerUid) {
@@ -1024,5 +996,3 @@ export const createAdminAccount = https.onCall(
     }
   }
 );
-
-    
