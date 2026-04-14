@@ -1,3 +1,4 @@
+
 import * as functions from 'firebase-functions/v2';
 import { https } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -331,48 +332,65 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
 );
 
 async function updateMonthlyStats(month: string): Promise<void> {
-  const dataSnap = await db
+  // 1. Get all active branches to establish the ground truth for "total".
+  const activeBranchesSnap = await db.collection('branches').where('active', '==', true).get();
+  const total = activeBranchesSnap.docs.length;
+  const activeBranchesMap = new Map(activeBranchesSnap.docs.map(doc => [doc.id, doc.data()]));
+
+  // 2. Get all submissions for the month.
+  const submissionsSnap = await db
     .collection('submissions')
     .doc(month)
     .collection('data')
     .get();
+  const submissionDataMap = new Map(submissionsSnap.docs.map(doc => [doc.id, doc.data()]));
 
-  let total = 0, completed = 0, partial = 0, missing = 0;
+  // 3. Calculate stats by iterating through active branches.
+  let completed = 0, partial = 0, missing = 0;
   let onTime = 0, late = 0;
   const lateSubmissions: string[]    = [];
   const missingBranches: string[]    = [];
-  let   totalSubmitDay               = 0;
-  let   submitDayCount               = 0;
+  let totalSubmitDay = 0;
+  let submitDayCount = 0;
+  
+  for (const branchId of activeBranchesMap.keys()) {
+      const branchData = activeBranchesMap.get(branchId)!;
+      const subData = submissionDataMap.get(branchId);
 
-  dataSnap.docs.forEach(doc => {
-    const d = doc.data();
-    total++;
+      if (!subData || subData.status === '미제출') {
+          missing++;
+          missingBranches.push(branchData.name);
+      } else {
+          if (subData.status === '완료') {
+              completed++;
+              if (subData.deadlineStatus === '기한내') {
+                  onTime++;
+              } else if (subData.deadlineStatus === '지각') {
+                  late++;
+                  lateSubmissions.push(branchData.name);
+              }
+          } else if (subData.status === '부분제출') {
+              partial++;
+          }
 
-    if (d.status === '완료')        { completed++; }
-    else if (d.status === '부분제출') { partial++;  }
-    else                            { missing++; missingBranches.push(d.branchName); }
-
-    if (d.deadlineStatus === '기한내') { onTime++; }
-    if (d.deadlineStatus === '지각')   { late++; lateSubmissions.push(d.branchName); }
-
-    if (d.submittedAt) {
-      const day = d.submittedAt.toDate().getDate();
-      totalSubmitDay += day;
-      submitDayCount++;
-    }
-  });
+          if (subData.submittedAt) {
+            const day = subData.submittedAt.toDate().getDate();
+            totalSubmitDay += day;
+            submitDayCount++;
+          }
+      }
+  }
 
   const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
   const onTimeRate     = total > 0 ? Math.round((onTime    / total) * 100) : 0;
-  const avgSubmitDay   = submitDayCount > 0
-    ? Math.round(totalSubmitDay / submitDayCount)
-    : 0;
+  const avgSubmitDay   = submitDayCount > 0 ? Math.round(totalSubmitDay / submitDayCount) : 0;
 
   const [year, mon] = month.split('-').map(Number);
   const deadline = admin.firestore.Timestamp.fromDate(
     new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
   );
 
+  // 4. Set the new stats.
   await db.collection('monthlyStats').doc(month).set({
     month, deadline, total,
     completed, partial, missing,
@@ -388,29 +406,40 @@ export const startMonthlySubmission = https.onCall(
   async (request) => {
     try {
       if (!request.auth?.uid) {
-        throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
+        throw new HttpsError('unauthenticated', '로그인 필요');
       }
       const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
       if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-        throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
+        throw new HttpsError('permission-denied', '관리자만 실행 가능');
       }
 
-      const now   = new Date();
+      const now = new Date();
       const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-      const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
-      if (!existing.empty) {
-        throw new functions.https.HttpsError(
-          'already-exists',
-          `${month} 제출이 이미 시작되었습니다.`
-        );
-      }
-
-      const branchSnap = await db
+      // Get all active branches
+      const activeBranchesSnap = await db
         .collection('branches')
         .where('active', '==', true)
         .get();
+      const activeBranchesMap = new Map(activeBranchesSnap.docs.map(doc => [doc.id, doc.data()]));
 
+      // Get all existing submission docs for the month
+      const submissionsSnap = await db.collection('submissions').doc(month).collection('data').get();
+      const existingSubmissionBranchIds = new Set(submissionsSnap.docs.map(doc => doc.id));
+
+      // Determine which branches are new
+      const newBranchIds = [...activeBranchesMap.keys()].filter(id => !existingSubmissionBranchIds.has(id));
+
+      if (newBranchIds.length === 0 && !submissionsSnap.empty) {
+        // Even if no new branches, we should re-run stats in case a branch was deactivated.
+        await updateMonthlyStats(month);
+        return {
+          success: true,
+          message: '모든 활성 지점에 대한 제출이 이미 시작되었습니다. 새로 추가할 지점이 없습니다.',
+          count: 0
+        };
+      }
+      
       const initialFiles: Partial<SubmissionFiles> = {};
       fileTypes.forEach((type: FileType) => {
           initialFiles[type] = {
@@ -423,61 +452,51 @@ export const startMonthlySubmission = https.onCall(
           };
       });
 
-      const batch = db.batch();
+      if (newBranchIds.length > 0) {
+        const batch = db.batch();
+        newBranchIds.forEach(branchId => {
+          const branchData = activeBranchesMap.get(branchId);
+          if (!branchData) return;
 
-      branchSnap.docs.forEach(branchDoc => {
-        const ref = db
-          .collection('submissions')
-          .doc(month)
-          .collection('data')
-          .doc(branchDoc.id);
-
-        batch.set(ref, {
-          branchName    : branchDoc.data().name,
-          status        : '미제출',
-          deadlineStatus: '미제출',
-          daysOverdue   : 0,
-          files         : initialFiles,
-          createdAt     : admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
-          submittedAt: null,
-          lastUploadAt: null,
-          submitterName: null,
-          locked: false,
-          lockedAt: null,
-          unlockedAt: null,
-          unlockedBy: null,
+          const ref = db.collection('submissions').doc(month).collection('data').doc(branchId);
+          batch.set(ref, {
+            branchName    : branchData.name,
+            status        : '미제출',
+            deadlineStatus: '미제출',
+            daysOverdue   : 0,
+            files         : initialFiles,
+            createdAt     : admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
+            submittedAt: null, lastUploadAt: null, submitterName: null,
+            locked: false, lockedAt: null, unlockedAt: null, unlockedBy: null,
+          });
         });
-      });
+        await batch.commit();
+      }
 
-      await batch.commit();
-
+      // Always update stats at the end.
+      await updateMonthlyStats(month);
+      
       const [year, mon] = month.split('-').map(Number);
       const deadline = admin.firestore.Timestamp.fromDate(
         new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
       );
 
-      await db.collection('monthlyStats').doc(month).set({
-        month,
-        deadline,
-        total    : branchSnap.docs.length,
-        completed: 0, partial: 0,
-        missing  : branchSnap.docs.length,
-        onTime   : 0, late: 0,
-        completionRate: 0, onTimeRate: 0, avgSubmitDay: 0,
-        lateSubmissions: [], missingBranches: [],
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      console.log(`${month} 제출 시작 완료: ${branchSnap.docs.length}개 지점`);
-
-      return {
-        success : true,
-        month   : month,
-        count   : branchSnap.docs.length,
-        deadline: deadline.toDate().toISOString(),
-        message : `${month} 제출 시작 완료 (${branchSnap.docs.length}개 지점)`,
-      };
+      if (newBranchIds.length > 0 && !submissionsSnap.empty) {
+        console.log(`${month} 제출 업데이트 완료: ${newBranchIds.length}개 신규 지점 추가`);
+        return {
+          success : true, month, count : newBranchIds.length,
+          deadline: deadline.toDate().toISOString(),
+          message : `신규/활성화된 ${newBranchIds.length}개 지점에 대한 제출을 시작했습니다.`,
+        };
+      } else {
+         console.log(`${month} 제출 첫 시작 완료: ${activeBranchesMap.size}개 지점`);
+         return {
+          success: true, month, count: activeBranchesMap.size,
+          deadline: deadline.toDate().toISOString(),
+          message: '이번달 보고서 제출이 시작되었습니다.',
+        };
+      }
     } catch (error: any) {
         console.error("Error starting monthly submission:", error);
         throw new HttpsError('internal', error.message || '월별 제출 시작 중 오류가 발생했습니다.');
@@ -491,6 +510,8 @@ export const analyzeSubmission = https.onCall(
     memory: '512MiB',
     timeoutSeconds: 120,
     secrets: ['GEMINI_API_KEY'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async (request) => {
     const { month, branchId } = request.data;
@@ -629,7 +650,10 @@ export const analyzeSubmission = https.onCall(
 
 export const sendSubmitCompleteNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+   },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -687,7 +711,10 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
 
 export const sendUnlockNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+  },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -708,13 +735,10 @@ export const sendUnlockNotification = onDocumentUpdated(
     const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const failMsg = `${message}\n제출: ${submitUrl}`;
     const button: AlimtalkButton = {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL',
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
+        button: [
+          { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+          { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
     };
 
     try {
@@ -785,13 +809,10 @@ export const sendDeadlineReminder = onSchedule(
 
     const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const button: AlimtalkButton = {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL',
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
+        button: [
+          { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+          { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
     };
     const failMsgAppendix = `\n제출: ${submitUrl}`;
 
@@ -879,13 +900,10 @@ export const sendOverdueNotification = onSchedule(
 
     const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const button: AlimtalkButton = {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL',
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
+        button: [
+            { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+            { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
     };
     const failMsgAppendix = `\n제출: ${submitUrl}`;
 
@@ -978,22 +996,12 @@ export const sendManualAlimtalk = https.onCall(
            const personalizedMessage = message.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month ? month.split('-')[1] + '월' : '');
            
            let button: AlimtalkButton | undefined = undefined;
-            if (tplCode === 'UG_9095') {
+            if (tplCode === 'UG_9095' || tplCode === 'UG_9091' || tplCode === 'UG_9092') {
                 button = {
                     button: [
                         { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
                         { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
                     ]
-                };
-            } else if (tplCode === 'UG_9091' || tplCode === 'UG_9092') {
-                 button = {
-                    button: [{
-                        name: '제출 페이지로 이동',
-                        linkType: 'WL',
-                        linkTypeName: '웹링크',
-                        linkMo: submitUrl,
-                        linkPc: submitUrl,
-                    }]
                 };
             }
             
@@ -1061,7 +1069,10 @@ export const sendManualAlimtalk = https.onCall(
 
 
 export const createAdminAccount = https.onCall(
-  {},
+  {
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+  },
   async (request) => {
     const callerUid = request.auth?.uid;
     if (!callerUid) {
@@ -1181,7 +1192,10 @@ const checkMasterAdmin = async (uid: string | undefined) => {
 };
 
 export const getAlimtalkTemplates = https.onCall(
-  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+   },
   async (request) => {
     await checkMasterAdmin(request.auth?.uid);
     const formData = new URLSearchParams();
@@ -1202,7 +1216,10 @@ export const getAlimtalkTemplates = https.onCall(
 );
 
 export const addAlimtalkTemplate = https.onCall(
-  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+   },
   async (request) => {
     await checkMasterAdmin(request.auth?.uid);
     const { tpl_name, tpl_content, buttons } = request.data;
@@ -1245,7 +1262,10 @@ export const addAlimtalkTemplate = https.onCall(
 );
 
 export const modifyAlimtalkTemplate = https.onCall(
-  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+   },
   async (request) => {
      await checkMasterAdmin(request.auth?.uid);
     const { tpl_code, tpl_name, tpl_content, buttons } = request.data;
@@ -1287,7 +1307,10 @@ export const modifyAlimtalkTemplate = https.onCall(
 );
 
 export const deleteAlimtalkTemplate = https.onCall(
-  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+   },
   async (request) => {
     await checkMasterAdmin(request.auth?.uid);
     const { tpl_code } = request.data;
