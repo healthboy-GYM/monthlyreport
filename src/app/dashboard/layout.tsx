@@ -30,6 +30,7 @@ export default function DashboardLayout({
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const isMaster = admin?.role === 'master';
 
   React.useEffect(() => {
     if (!loading && !admin) {
@@ -72,17 +73,19 @@ export default function DashboardLayout({
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname === '/dashboard/branches'}
-                  >
-                    <Link href="/dashboard/branches">
-                      <Building />
-                      지점 관리
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {isMaster && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname === '/dashboard/branches'}
+                    >
+                      <Link href="/dashboard/branches">
+                        <Building />
+                        지점 관리
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={pathname.startsWith('/dashboard/settings')}>
                     <Link href="/dashboard/settings">

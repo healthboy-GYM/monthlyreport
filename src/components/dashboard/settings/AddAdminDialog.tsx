@@ -40,6 +40,7 @@ export function AddAdminDialog() {
         
         await createAdminAccountFn({ name, email, role });
 
+        auth.languageCode = 'ko';
         await sendPasswordResetEmail(auth, email);
         
         toast({
