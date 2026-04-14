@@ -37,6 +37,7 @@ import { useFirebaseApp } from '@/firebase';
 import { DeadlineCountdown } from '@/components/dashboard/DeadlineCountdown';
 import { SubmissionDonutChart } from '@/components/dashboard/SubmissionDonutChart';
 import { MissingSubmissionsList } from '@/components/dashboard/MissingSubmissionsList';
+import { Badge } from '@/components/ui/badge';
 
 export default function DashboardPage() {
   const db = useFirestore();
@@ -44,7 +45,7 @@ export default function DashboardPage() {
   const months = getMonthsForSelector();
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
   const [searchTerm, setSearchTerm] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState<SubmissionStatus | 'all'>('all');
+  const [activeFilter, setActiveFilter] = React.useState<'all' | 'onTime' | 'late' | 'partial' | 'missing'>('all');
   const [showStartMonthDialog, setShowStartMonthDialog] = React.useState(false);
   const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
@@ -132,20 +133,34 @@ export default function DashboardPage() {
   }, [activeBranches, submissions, currentMonth]);
   
   const filteredSubmissions = React.useMemo(() => {
-    let filtered = allSubmissionsForMonth;
-    
-    if (statusFilter !== 'all') {
-      filtered = filtered.filter(sub => sub.status === statusFilter);
+    let baseList = allSubmissionsForMonth;
+    let filtered;
+
+    switch (activeFilter) {
+      case 'onTime':
+        filtered = baseList.filter(s => s.status === '완료' && s.deadlineStatus === '기한내');
+        break;
+      case 'late':
+        filtered = baseList.filter(s => s.status === '완료' && s.deadlineStatus === '지각');
+        break;
+      case 'partial':
+        filtered = baseList.filter(s => s.status === '부분제출');
+        break;
+      case 'missing':
+        filtered = baseList.filter(s => s.status === '미제출');
+        break;
+      default:
+        filtered = baseList;
     }
 
     if (searchTerm) {
-      filtered = filtered.filter(sub => 
+      filtered = filtered.filter(sub =>
         sub.branchName.toLowerCase().includes(searchTerm.toLowerCase())
       );
     }
-    
+
     return filtered.sort((a, b) => a.branchName.localeCompare(b.branchName));
-  }, [allSubmissionsForMonth, searchTerm, statusFilter]);
+  }, [allSubmissionsForMonth, searchTerm, activeFilter]);
 
 
   const isLoading = branchesLoading || submissionsLoading;
@@ -233,7 +248,7 @@ export default function DashboardPage() {
   };
 
   const handleMissingItemClick = (submissionId: string) => {
-    setStatusFilter('all');
+    setActiveFilter('all');
     setSearchTerm('');
     setTimeout(() => {
       const row = document.getElementById(`submission-row-${submissionId}`);
@@ -249,7 +264,7 @@ export default function DashboardPage() {
   };
 
   const handleViewAllMissing = () => {
-    setStatusFilter('미제출');
+    setActiveFilter('missing');
     setSearchTerm('');
     const table = document.getElementById('submissions-table');
     table?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -306,6 +321,24 @@ export default function DashboardPage() {
              />
           </div>
 
+          <div className="flex items-center gap-1 border-b pb-2 overflow-x-auto">
+            <Button size="sm" variant={activeFilter === 'all' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('all')} className="shrink-0">
+                전체 <Badge variant={activeFilter === 'all' ? 'default' : 'secondary'} className="ml-2">{totalBranches}</Badge>
+            </Button>
+            <Button size="sm" variant={activeFilter === 'onTime' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('onTime')} className="shrink-0">
+                기한내 완료 <Badge variant={activeFilter === 'onTime' ? 'default' : 'secondary'} className="ml-2">{onTime}</Badge>
+            </Button>
+            <Button size="sm" variant={activeFilter === 'late' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('late')} className="shrink-0">
+                지각 <Badge variant={activeFilter === 'late' ? 'default' : 'secondary'} className="ml-2">{late}</Badge>
+            </Button>
+            <Button size="sm" variant={activeFilter === 'partial' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('partial')} className="shrink-0">
+                부분제출 <Badge variant={activeFilter === 'partial' ? 'default' : 'secondary'} className="ml-2">{partial}</Badge>
+            </Button>
+            <Button size="sm" variant={activeFilter === 'missing' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('missing')} className="shrink-0">
+                미제출 <Badge variant={activeFilter === 'missing' ? 'default' : 'secondary'} className="ml-2">{missing}</Badge>
+            </Button>
+          </div>
+
           <div id="submissions-table" className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-1 items-center gap-2">
                 <Select value={currentMonth} onValueChange={setCurrentMonth}>
@@ -317,17 +350,6 @@ export default function DashboardPage() {
                       <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
                     ))}
                   </SelectContent>
-                </Select>
-                <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as any)}>
-                    <SelectTrigger className="w-full md:w-[150px]">
-                        <SelectValue placeholder="상태 필터"/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">전체 상태</SelectItem>
-                        <SelectItem value="완료">완료</SelectItem>
-                        <SelectItem value="부분제출">부분제출</SelectItem>
-                        <SelectItem value="미제출">미제출</SelectItem>
-                    </SelectContent>
                 </Select>
                 <div className="relative flex-1 md:grow-0">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
