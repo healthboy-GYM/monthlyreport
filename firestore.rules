@@ -39,7 +39,7 @@ service cloud.firestore {
       allow read: if isAdmin() || request.auth.uid == uid;
       
       // Create: Allow if caller is master, OR if it's the designated bootstrap master creating their own doc.
-      allow create: if isMaster() || (request.auth.uid == uid && request.auth.token.email == 'healthboy00@gmail.com');
+      allow create: if isMaster() || (request.auth.uid == uid && request.auth.token.email == 'healthboygym@healthboygym.com');
       
       // Update: Master can update any field. A regular admin can only update their own name.
       allow update: if isMaster() || (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));

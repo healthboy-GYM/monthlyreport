@@ -44,7 +44,7 @@ export const useUser = (): UseUserResult => {
             }
           } else {
             // Bootstrap master admin if they log in and don't have a doc
-            if (user.email === 'healthboy00@gmail.com') {
+            if (user.email === 'healthboygym@healthboygym.com') {
               try {
                 const newAdminData = {
                     name: user.displayName || 'Master Admin',
