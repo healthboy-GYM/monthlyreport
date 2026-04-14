@@ -38,9 +38,6 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
           branchId: submission.id 
       });
 
-      // The UI will update automatically via the onSnapshot listener in SubmissionsTable
-      // so we don't need to manually set the state here.
-
       toast({
         title: "AI 분석 요청 성공",
         description: `${submission.branchName}의 재무 요약 분석이 시작되었습니다. 잠시 후 결과가 표시됩니다.`
@@ -48,11 +45,12 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
 
     } catch (e: any) {
       console.error('AI analysis failed:', e);
-      setError(e.message || 'AI 요약 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      const errorMessage = e.message || 'AI 요약 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
+      setError(errorMessage);
       toast({
         variant: "destructive",
         title: "AI 분석 실패",
-        description: e.message || '오류가 발생했습니다.'
+        description: errorMessage,
       })
     } finally {
       setIsLoading(false);
@@ -95,7 +93,7 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
         </Button>
       </div>
       <hr className="mb-3"/>
-      {isLoading ? (
+      {isLoading && !submission.aiSummary ? ( // Show loading only if there's no summary yet
          <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground p-4">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <p className="text-sm">Gemini가 재무 자료를 분석하고 있습니다...</p>
