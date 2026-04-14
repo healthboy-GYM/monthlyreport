@@ -5,3 +5,7 @@ runConfig:
   # Increase this value if you'd like to automatically spin up
   # more instances in response to increased traffic.
   maxInstances: 1
+  vpcAccess:
+    # IMPORTANT: Replace placeholders with your actual project ID and connector name.
+    connector: 'projects/[YOUR_PROJECT_ID]/locations/us-central1/connectors/[YOUR_VPC_CONNECTOR_NAME]'
+    egress: ALL_TRAFFIC # Forces all outbound traffic through the VPC connector

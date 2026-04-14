@@ -8,7 +8,7 @@ import { google } from 'googleapis';
 import { Readable } from 'stream';
 import * as XLSX from 'xlsx';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { sendAlimtalk, sendAlimtalkBulk } from './aligo';
+import { sendAlimtalk, sendAlimtalkBulk, AlimtalkButton } from './aligo';
 
 // 타입 직접 정의
 type FileType = string;
@@ -383,8 +383,8 @@ async function updateMonthlyStats(month: string): Promise<void> {
   }, { merge: true });
 }
 
-export const startMonthlySubmission = functions.https.onCall(
-  { secrets: [] },
+export const startMonthlySubmission = https.onCall(
+  {},
   async (request) => {
     try {
       if (!request.auth?.uid) {
@@ -629,7 +629,7 @@ export const analyzeSubmission = https.onCall(
 
 export const sendSubmitCompleteNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -654,7 +654,7 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
             tplCode: 'UG_9088',
             subject: '보고서 제출 완료',
             message,
-            failMsg: `[헬스보이짐] ${message}`,
+            failMsg: message,
         });
 
         await db.collection('smsLogs').add({
@@ -687,7 +687,7 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
 
 export const sendUnlockNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -703,15 +703,27 @@ export const sendUnlockNotification = onDocumentUpdated(
     }
 
     const [year, mon] = event.params.month.split('-');
-    const message = `[헬스보이짐] ${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+    const message = `${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.`;
     
+    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
+    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
+    const button: AlimtalkButton | undefined = submitUrl ? {
+        button: [{
+            name: '제출 페이지로 이동',
+            linkType: 'WL' as const,
+            linkMo: submitUrl,
+            linkPc: submitUrl,
+        }]
+    } : undefined;
+
     try {
         await sendAlimtalk({
             receiver: branch.phone,
             tplCode: 'UG_9094',
             subject: '보고서 재제출 안내',
             message,
-            failMsg: `[헬스보이짐] ${message}`,
+            button,
+            failMsg,
         });
 
         await db.collection('smsLogs').add({
@@ -746,7 +758,7 @@ export const sendDeadlineReminder = onSchedule(
   {
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
   },
   async () => {
     const now = new Date();
@@ -766,14 +778,32 @@ export const sendDeadlineReminder = onSchedule(
     }
     
     const [year, mon] = month.split('-');
-    const receivers: Array<{ phone: string; name: string; message: string }> = [];
+    const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton, failMsg?: string }> = [];
+
+    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
+    const button: AlimtalkButton | undefined = submitUrl ? {
+        button: [{
+            name: '제출 페이지로 이동',
+            linkType: 'WL' as const,
+            linkMo: submitUrl,
+            linkPc: submitUrl,
+        }]
+    } : undefined;
+    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
+
 
     for (const doc of snap.docs) {
       const branch = (await db.collection('branches').doc(doc.id).get()).data();
       if (!branch?.phone) continue;
 
-      const message = `${branch.name} 담당자님, ${year}년 ${mon}월 보고서 마감이 ${dLabel}입니다.\n미제출 항목을 확인하고 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
-      receivers.push({ phone: branch.phone, name:  branch.name, message });
+      const message = `${branch.name} 담당자님, ${year}년 ${mon}월 보고서 마감이 ${dLabel}입니다.\n미제출 항목을 확인하고 제출해 주세요.`;
+      receivers.push({ 
+          phone: branch.phone, 
+          name:  branch.name, 
+          message,
+          button,
+          failMsg: message + failMsgAppendix
+      });
     }
 
     if (receivers.length === 0) return;
@@ -821,7 +851,7 @@ export const sendOverdueNotification = onSchedule(
   {
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
   },
   async () => {
     const now = new Date();
@@ -839,14 +869,31 @@ export const sendOverdueNotification = onSchedule(
         return;
     }
 
-    const receivers: Array<{ phone: string; name: string; message: string }> = [];
+    const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
+
+    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
+    const button: AlimtalkButton | undefined = submitUrl ? {
+        button: [{
+            name: '제출 페이지로 이동',
+            linkType: 'WL' as const,
+            linkMo: submitUrl,
+            linkPc: submitUrl,
+        }]
+    } : undefined;
+    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
 
     for (const doc of snap.docs) {
       const branch = (await db.collection('branches').doc(doc.id).get()).data();
       if (!branch?.phone) continue;
 
-      const message = `${branch.name} ${year}년 ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
-      receivers.push({ phone: branch.phone, name: branch.name, message });
+      const message = `${branch.name} ${year}년 ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
+      receivers.push({ 
+          phone: branch.phone, 
+          name: branch.name, 
+          message,
+          button,
+          failMsg: message + failMsgAppendix
+      });
     }
     
     if (receivers.length === 0) return;
@@ -923,7 +970,7 @@ export const sendManualAlimtalk = https.onCall(
             tplCode: 'UG_9095',
             subject: '헬스보이짐 안내',
             message,
-            failMsg: `[헬스보이짐] ${message}`,
+            failMsg: message,
         });
 
         // 발송 이력 저장
@@ -992,6 +1039,32 @@ export const createAdminAccount = https.onCall(
       }
       console.error("Error creating admin account:", error);
       throw new HttpsError('internal', error.message || '계정 생성 중 서버에서 알 수 없는 오류가 발생했습니다.');
+    }
+  }
+);
+
+export const getOutboundIp = https.onCall(
+  { secrets: [] },
+  async (request) => {
+    // Only allow master admins to call this
+    if (!request.auth?.uid) {
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+      throw new HttpsError('permission-denied', '마스터 관리자만 실행 가능합니다.');
+    }
+
+    try {
+      const response = await fetch('https://api.ipify.org?format=json');
+      if (!response.ok) {
+        throw new HttpsError('internal', 'IP 조회 서비스에서 오류가 발생했습니다.');
+      }
+      const data = await response.json();
+      return { ip: data.ip };
+    } catch (error: any) {
+      console.error("Error fetching outbound IP:", error);
+      throw new HttpsError('internal', error.message || 'IP 조회 중 알 수 없는 오류가 발생했습니다.');
     }
   }
 );

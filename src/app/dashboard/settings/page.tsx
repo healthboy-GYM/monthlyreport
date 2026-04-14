@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
+import { IpChecker } from '@/components/dashboard/settings/IpChecker';
 
 export default function SettingsPage() {
   const { admin, loading: userLoading } = useUser();
@@ -43,20 +44,25 @@ export default function SettingsPage() {
       </div>
 
       {isMaster ? (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div>
-              <CardTitle>관리자 계정 관리</CardTitle>
-              <CardDescription>
-                마스터 계정만 관리자 계정을 추가하거나 비활성화할 수 있습니다.
-              </CardDescription>
-            </div>
-            <AddAdminDialog />
-          </CardHeader>
-          <CardContent>
-            {adminsLoading ? <p>관리자 목록을 불러오는 중입니다...</p> : <AdminsTable admins={admins || []} currentAdminId={admin.id} />}
-          </CardContent>
-        </Card>
+        <>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>관리자 계정 관리</CardTitle>
+                <CardDescription>
+                  마스터 계정만 관리자 계정을 추가하거나 비활성화할 수 있습니다.
+                </CardDescription>
+              </div>
+              <AddAdminDialog />
+            </CardHeader>
+            <CardContent>
+              {adminsLoading ? <p>관리자 목록을 불러오는 중입니다...</p> : <AdminsTable admins={admins || []} currentAdminId={admin.id} />}
+            </CardContent>
+          </Card>
+          
+          <IpChecker />
+
+        </>
       ) : (
         <Alert>
             <Terminal className="h-4 w-4" />
