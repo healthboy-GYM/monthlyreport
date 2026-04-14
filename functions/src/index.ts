@@ -1,7 +1,6 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https } from 'firebase-functions/v2';
-import { HttpsError } from 'firebase-functions/v2/https';
+import { https, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
@@ -688,7 +687,7 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
 
 export const sendUnlockNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -706,16 +705,17 @@ export const sendUnlockNotification = onDocumentUpdated(
     const [year, mon] = event.params.month.split('-');
     const message = `${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.`;
     
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
-    const button: AlimtalkButton | undefined = submitUrl ? {
+    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const failMsg = `${message}\n제출: ${submitUrl}`;
+    const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
-    } : undefined;
+    };
 
     try {
         await sendAlimtalk({
@@ -759,7 +759,7 @@ export const sendDeadlineReminder = onSchedule(
   {
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -783,16 +783,17 @@ export const sendDeadlineReminder = onSchedule(
     const [year, mon] = month.split('-');
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton, failMsg?: string }> = [];
 
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const button: AlimtalkButton | undefined = submitUrl ? {
+    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
-    } : undefined;
-    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
+    };
+    const failMsgAppendix = `\n제출: ${submitUrl}`;
 
 
     for (const doc of snap.docs) {
@@ -854,7 +855,7 @@ export const sendOverdueNotification = onSchedule(
   {
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -876,16 +877,17 @@ export const sendOverdueNotification = onSchedule(
 
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
 
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const button: AlimtalkButton | undefined = submitUrl ? {
+    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
-    } : undefined;
-    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
+    };
+    const failMsgAppendix = `\n제출: ${submitUrl}`;
 
     for (const doc of snap.docs) {
       const branch = (await db.collection('branches').doc(doc.id).get()).data();
@@ -941,7 +943,7 @@ export const sendOverdueNotification = onSchedule(
 
 export const sendManualAlimtalk = https.onCall(
   {
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -971,26 +973,25 @@ export const sendManualAlimtalk = https.onCall(
     const [, mon] = month.split('-');
     const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
     
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
+    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const failMsg = `${message}\n제출: ${submitUrl}`;
     
     const button: AlimtalkButton = {
         button: [
             {
                 name: '채널추가',
                 linkType: 'AC',
+                linkTypeName: '채널 추가',
             },
+            {
+                name: '제출하기',
+                linkType: 'WL',
+                linkTypeName: '웹링크',
+                linkMo: submitUrl,
+                linkPc: submitUrl,
+            }
         ]
     };
-
-    if (submitUrl) {
-        button.button.push({
-            name: '제출하기',
-            linkType: 'WL',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        });
-    }
 
     try {
         await sendAlimtalk({

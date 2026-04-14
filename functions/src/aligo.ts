@@ -4,7 +4,7 @@ export interface AlimtalkButton {
   button: Array<{
     name: string;
     linkType: 'DS' | 'WL' | 'AL' | 'BK' | 'MD' | 'AC';
-    linkTypeName?: string;
+    linkTypeName: string;
     linkMo?: string;
     linkPc?: string;
     linkIos?: string;
