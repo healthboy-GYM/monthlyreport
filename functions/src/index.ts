@@ -383,7 +383,7 @@ async function updateMonthlyStats(month: string): Promise<void> {
   }, { merge: true });
 }
 
-export const startMonthlySubmission = functions.https.onCall(
+export const startMonthlySubmission = https.onCall(
   {},
   async (request) => {
     try {
@@ -936,7 +936,7 @@ export const sendOverdueNotification = onSchedule(
 
 export const sendManualAlimtalk = https.onCall(
   {
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
   },
   async (request) => {
     // 관리자 권한 확인
@@ -963,6 +963,27 @@ export const sendManualAlimtalk = https.onCall(
 
     const [, mon] = month.split('-');
     const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
+    
+    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
+    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
+    
+    const button: AlimtalkButton = {
+        button: [
+            {
+                name: '채널추가',
+                linkType: 'AC',
+            },
+        ]
+    };
+
+    if (submitUrl) {
+        button.button.push({
+            name: '제출하기',
+            linkType: 'WL',
+            linkMo: submitUrl,
+            linkPc: submitUrl,
+        });
+    }
 
     try {
         await sendAlimtalk({
@@ -970,7 +991,8 @@ export const sendManualAlimtalk = https.onCall(
             tplCode: 'UG_9095',
             subject: '헬스보이짐 안내',
             message,
-            failMsg: message,
+            button,
+            failMsg,
         });
 
         // 발송 이력 저장
@@ -998,7 +1020,7 @@ export const sendManualAlimtalk = https.onCall(
 
 
 export const createAdminAccount = https.onCall(
-  { secrets: [] },
+  {},
   async (request) => {
     const callerUid = request.auth?.uid;
     if (!callerUid) {
@@ -1034,11 +1056,34 @@ export const createAdminAccount = https.onCall(
       return { success: true, uid: userRecord.uid };
 
     } catch (error: any) {
-      if (error.code === 'auth/email-already-exists') {
-        throw new HttpsError('already-exists', '이미 사용 중인 이메일입니다.');
-      }
       console.error("Error creating admin account:", error);
       throw new HttpsError('internal', error.message || '계정 생성 중 서버에서 알 수 없는 오류가 발생했습니다.');
+    }
+  }
+);
+
+export const getOutboundIp = https.onCall(
+  {},
+  async (request) => {
+    // Only allow master admins to call this
+    if (!request.auth?.uid) {
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+      throw new HttpsError('permission-denied', '마스터 관리자만 실행 가능합니다.');
+    }
+
+    try {
+      const response = await fetch('https://api.ipify.org?format=json');
+      if (!response.ok) {
+        throw new HttpsError('internal', 'IP 조회 서비스에서 오류가 발생했습니다.');
+      }
+      const data = await response.json();
+      return { ip: data.ip };
+    } catch (error: any) {
+      console.error("Error fetching outbound IP:", error);
+      throw new HttpsError('internal', error.message || 'IP 조회 중 알 수 없는 오류가 발생했습니다.');
     }
   }
 );
