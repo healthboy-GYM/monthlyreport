@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableCaption } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MoreHorizontal, Edit, Trash2 } from 'lucide-react';
@@ -99,9 +99,10 @@ export function AlimtalkTemplatesTable({ templates, onRefresh }: AlimtalkTemplat
                             </TableRow>
                         ))}
                     </TableBody>
-                 {templates.length === 0 && (
-                    <caption className="py-4 text-sm text-muted-foreground">등록된 템플릿이 없습니다.</caption>
-                )}
+                    {templates.length === 0 && (
+                        <TableCaption>등록된 템플릿이 없습니다.</TableCaption>
+                    )}
+                </Table>
             </div>
 
             {editingTemplate && (
