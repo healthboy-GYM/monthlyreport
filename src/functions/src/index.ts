@@ -1,0 +1,966 @@
+
+import * as functions from 'firebase-functions/v2';
+import { https, HttpsError } from 'firebase-functions/v2';
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import * as admin from 'firebase-admin';
+import { google } from 'googleapis';
+import { Readable } from 'stream';
+import * as XLSX from 'xlsx';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { sendAlimtalk, sendAlimtalkBulk } from './aligo';
+
+// 타입 직접 정의
+type FileType = string;
+type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
+type FileCategory = { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: any; };
+type SubmissionFiles = Record<FileType, FileCategory>;
+const fileTypes: readonly string[] = ['사업자·예비비 계좌 거래내역','급여대장','업무일지','지출내역서','환불 리스트','미수금 관리 내역','정산표'];
+
+// 타입 직접 정의 (types.ts에서 가져옴)
+const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number; description: string; }> = {
+  '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
+  '급여대장': { type: 'exact', value: 3, description: '3개' },
+  '업무일지': { type: 'exact', value: 1, description: '1개' },
+  '지출내역서': { type: 'exact', value: 1, description: '1개' },
+  '환불 리스트': { type: 'exact', value: 1, description: '1개' },
+  '미수금 관리 내역': { type: 'exact', value: 1, description: '1개' },
+  '정산표': { type: 'exact', value: 1, description: '1개' },
+};
+
+
+admin.initializeApp();
+const db = admin.firestore();
+const storage = admin.storage();
+
+
+const checkRequirement = (fileType: FileType, count: number): boolean => {
+    const req = fileRequirements[fileType];
+    if (!req) return false;
+    if (req.type === 'min') {
+        return count >= req.value;
+    }
+    return count === req.value;
+};
+
+
+const DEADLINE_DAY = 17; // 매월 17일 자정
+
+function getDriveFolder(fileType: string): 'accounting' | 'worklog' {
+  return fileType === '업무일지' ? 'worklog' : 'accounting';
+}
+
+async function getDriveClient() {
+  const keyBase64 = process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY;
+  if (!keyBase64) throw new Error('GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY 환경변수가 없습니다. Secret Manager에서 설정해주세요.');
+
+  const keyJson = JSON.parse(
+    Buffer.from(keyBase64, 'base64').toString('utf-8')
+  );
+
+  const auth = new google.auth.GoogleAuth({
+    credentials: keyJson,
+    scopes: ['https://www.googleapis.com/auth/drive'],
+  });
+
+  return google.drive({ version: 'v3', auth });
+}
+
+async function getOrCreateFolder(
+  drive: any,
+  name: string,
+  parentId: string
+): Promise<string | null> {
+    if (!name) {
+        console.error("Folder name cannot be empty. ParentID:", parentId);
+        return null;
+    }
+  const res = await drive.files.list({
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+    q: `name='${name.replace(/'/g, "\\'")}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
+    fields: 'files(id, name)',
+  });
+
+  if (res.data.files && res.data.files.length > 0) {
+    return res.data.files[0].id;
+  }
+
+  const folder = await drive.files.create({
+      supportsAllDrives: true,
+    requestBody: {
+      name,
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: [parentId],
+    },
+    fields: 'id',
+  });
+
+  return folder.data.id;
+}
+
+async function grantViewerAccess(
+  drive: any,
+  folderId: string,
+  emails: string[]
+): Promise<void> {
+  for (const email of emails) {
+    if (!email.trim()) continue;
+    try {
+      await drive.permissions.create({
+        fileId: folderId,
+        requestBody: {
+          type: 'user',
+          role: 'reader',
+          emailAddress: email.trim(),
+        },
+        sendNotificationEmail: false,
+      });
+    } catch (e) {
+      console.log(`권한 부여 건너뜀 (이미 있거나 오류): ${e}`);
+    }
+  }
+}
+
+function calcDeadlineStatus(
+  status: string,
+  lastUploadAt: Date,
+  month: string // "2026-04"
+): { deadlineStatus: string; daysOverdue: number } {
+  const [year, mon] = month.split('-').map(Number);
+  const deadline = new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`);
+  const now = lastUploadAt;
+
+  if (status === '미제출') {
+    return { deadlineStatus: '미제출', daysOverdue: 0 };
+  }
+
+  if (now <= deadline) {
+    return {
+      deadlineStatus: status === '완료' ? '기한내' : '부분제출',
+      daysOverdue: 0,
+    };
+  } else {
+    const days = Math.ceil((now.getTime() - deadline.getTime()) / 86400000);
+    return {
+      deadlineStatus: status === '완료' ? '지각' : '부분지각',
+      daysOverdue: days,
+    };
+  }
+}
+
+function getPathFromStorageUrl(url: string): string {
+    const urlObject = new URL(url);
+    const pathName = urlObject.pathname;
+    // Firebase storage URL path is /v0/b/BUCKET_NAME/o/URL_ENCODED_PATH
+    const path = pathName.substring(pathName.indexOf('/o/') + 3);
+    return decodeURIComponent(path);
+}
+
+export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
+  {
+    memory: '512MiB',
+    timeoutSeconds: 120,
+    secrets: [
+      'GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY',
+      'GOOGLE_DRIVE_ROOT_FOLDER_ID',
+      'GOOGLE_DRIVE_ACCOUNTING_EMAILS',
+      'GOOGLE_DRIVE_WORKLOG_EMAILS',
+    ],
+  },
+  async (event) => {
+    const filePath = event.data.name;
+    if (!filePath) return;
+
+    const parts = filePath.split('/');
+    if (parts.length < 5 || parts[0] !== 'submissions') {
+      console.log(`처리 대상 아님 (경로 구조 오류): ${filePath}`);
+      return;
+    }
+    
+    // 경로 구조: submissions/{month}/{branchId}/{fileType}/{indexedFilename}
+    const [, month, branchId, fileType, indexedFilename] = parts;
+    
+    if (!fileTypes.includes(fileType as FileType)) {
+      console.log(`알 수 없는 파일 종류: ${fileType}`);
+      return;
+    }
+
+    console.log(`처리 시작: ${month} / ${branchId} / ${fileType} / ${indexedFilename}`);
+
+    let branchName: string;
+    try {
+        const branchDoc = await db.collection('branches').doc(branchId).get();
+        if (!branchDoc.exists) {
+            console.error(`지점 없음: ${branchId}`);
+            return;
+        }
+        branchName = branchDoc.data()!.name as string;
+    } catch (error: any) {
+        console.error(`Firestore에서 지점 정보 조회 실패. 서비스 계정에 'Cloud Datastore 사용자' 역할이 필요합니다.`, error.message);
+        throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
+    }
+
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    const submissionSnap = await submissionRef.get();
+    if (submissionSnap.exists && submissionSnap.data()?.locked) {
+      console.log(`[잠금] ${branchName} (${month}) 제출이 잠겨있어 파일 동기화를 건너뜁니다.`);
+      return;
+    }
+
+    const bucket = storage.bucket(event.data.bucket);
+    const file = bucket.file(filePath);
+    const [fileBuffer] = await file.download();
+
+    const drive = await getDriveClient();
+    const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!;
+
+    const [yearStr] = month.split('-');
+    const yearFolderId = await getOrCreateFolder(drive, yearStr, rootFolderId);
+    if (!yearFolderId) return;
+    const monthFolderId = await getOrCreateFolder(drive, month, yearFolderId);
+    if (!monthFolderId) return;
+
+    const folderType = getDriveFolder(fileType);
+    const folderName = folderType === 'accounting' ? '회계자료' : '업무일지';
+    const typeFolderId = await getOrCreateFolder(drive, folderName, monthFolderId);
+    if (!typeFolderId) return;
+
+    const accountingEmails = (process.env.GOOGLE_DRIVE_ACCOUNTING_EMAILS || '').split(',');
+    const worklogEmails = (process.env.GOOGLE_DRIVE_WORKLOG_EMAILS || '').split(',');
+    const targetEmails = folderType === 'accounting' ? accountingEmails : worklogEmails;
+    await grantViewerAccess(drive, typeFolderId, targetEmails);
+
+    const branchFolderId = await getOrCreateFolder(drive, branchName, typeFolderId);
+    if (!branchFolderId) {
+        console.error(`지점 폴더 생성 실패: ${branchName}`);
+        return;
+    }
+    
+    const cleanFilename = indexedFilename.substring(indexedFilename.indexOf('_') + 1);
+
+    const existingFiles = await drive.files.list({
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+      q: `name='${cleanFilename.replace(/'/g, "\\'")}' and '${branchFolderId}' in parents and trashed=false`,
+      fields: 'files(id)',
+    });
+    for (const f of existingFiles.data.files || []) {
+      await drive.files.delete({ supportsAllDrives: true, fileId: f.id });
+    }
+
+    const contentType = event.data.contentType || 'application/octet-stream';
+    const stream = Readable.from(fileBuffer);
+
+    const uploaded = await drive.files.create({
+      supportsAllDrives: true,
+      requestBody: {
+        name: cleanFilename,
+        parents: [branchFolderId],
+      },
+      media: {
+        mimeType: contentType,
+        body: stream,
+      },
+      fields: 'id, webViewLink',
+    });
+
+    const driveFileId = uploaded.data.id!;
+    const driveUrl = uploaded.data.webViewLink!;
+    console.log(`Drive 업로드 완료: ${driveUrl}`);
+    
+    const now = new Date();
+
+    await db.runTransaction(async (transaction) => {
+        const submissionDoc = await transaction.get(submissionRef);
+        if (!submissionDoc.exists) {
+            console.error(`제출 문서 없음: ${month}/${branchId}`);
+            return;
+        }
+
+        const submissionData = submissionDoc.data()!;
+        const filesData = submissionData.files as SubmissionFiles;
+        const category = filesData[fileType as FileType];
+        
+        if (!category || !Array.isArray(category.files)) {
+            console.error(`File category '${fileType}' 또는 files 배열이 문서에 없습니다.`);
+            return;
+        }
+
+        const fileIndex = category.files.findIndex(f => f.filename === indexedFilename);
+        
+        if (fileIndex === -1) {
+            console.warn(`Firestore에서 filename이 '${indexedFilename}'인 파일을 찾지 못했습니다. 경로: '${filePath}'.`);
+            return;
+        }
+
+        const updatedFile: UploadedFile = {
+            ...category.files[fileIndex],
+            driveFileId,
+            driveUrl,
+        };
+        category.files[fileIndex] = updatedFile;
+        category.isComplete = checkRequirement(fileType as FileType, category.files.length);
+
+        const allComplete = fileTypes.every(t => filesData[t]?.isComplete);
+        const someComplete = fileTypes.some(t => filesData[t]?.isComplete);
+
+        const newStatus = allComplete ? '완료' : someComplete ? '부분제출' : '미제출';
+        
+        const { deadlineStatus, daysOverdue } = calcDeadlineStatus(newStatus, now, month);
+
+        let submittedAt = submissionData.submittedAt || null;
+        if (newStatus === '완료' && !submittedAt) {
+            submittedAt = admin.firestore.Timestamp.fromDate(now);
+        }
+
+        transaction.update(submissionRef, {
+            files: filesData,
+            status: newStatus,
+            deadlineStatus,
+            daysOverdue,
+            lastUploadAt: admin.firestore.Timestamp.fromDate(now),
+            submittedAt,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+    });
+
+    await updateMonthlyStats(month);
+    console.log(`완료: ${branchName} / ${fileType}`);
+  }
+);
+
+async function updateMonthlyStats(month: string): Promise<void> {
+  const dataSnap = await db
+    .collection('submissions')
+    .doc(month)
+    .collection('data')
+    .get();
+
+  let total = 0, completed = 0, partial = 0, missing = 0;
+  let onTime = 0, late = 0;
+  const lateSubmissions: string[]    = [];
+  const missingBranches: string[]    = [];
+  let   totalSubmitDay               = 0;
+  let   submitDayCount               = 0;
+
+  dataSnap.docs.forEach(doc => {
+    const d = doc.data();
+    total++;
+
+    if (d.status === '완료')        { completed++; }
+    else if (d.status === '부분제출') { partial++;  }
+    else                            { missing++; missingBranches.push(d.branchName); }
+
+    if (d.deadlineStatus === '기한내') { onTime++; }
+    if (d.deadlineStatus === '지각')   { late++; lateSubmissions.push(d.branchName); }
+
+    if (d.submittedAt) {
+      const day = d.submittedAt.toDate().getDate();
+      totalSubmitDay += day;
+      submitDayCount++;
+    }
+  });
+
+  const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const onTimeRate     = total > 0 ? Math.round((onTime    / total) * 100) : 0;
+  const avgSubmitDay   = submitDayCount > 0
+    ? Math.round(totalSubmitDay / submitDayCount)
+    : 0;
+
+  const [year, mon] = month.split('-').map(Number);
+  const deadline = admin.firestore.Timestamp.fromDate(
+    new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
+  );
+
+  await db.collection('monthlyStats').doc(month).set({
+    month, deadline, total,
+    completed, partial, missing,
+    onTime, late,
+    completionRate, onTimeRate, avgSubmitDay,
+    lateSubmissions, missingBranches,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+export const startMonthlySubmission = functions.https.onCall(
+  { 
+    secrets: [],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
+  async (request) => {
+    if (!request.auth?.uid) {
+      throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
+    }
+
+    const now   = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
+    if (!existing.empty) {
+      throw new functions.https.HttpsError(
+        'already-exists',
+        `${month} 제출이 이미 시작되었습니다.`
+      );
+    }
+
+    const branchSnap = await db
+      .collection('branches')
+      .where('active', '==', true)
+      .get();
+
+    const initialFiles: Partial<SubmissionFiles> = {};
+    fileTypes.forEach((type: FileType) => {
+        initialFiles[type] = {
+            files: [],
+            isComplete: false,
+            requirement: fileRequirements[type],
+        };
+    });
+
+    const batch = db.batch();
+
+    branchSnap.docs.forEach(branchDoc => {
+      const ref = db
+        .collection('submissions')
+        .doc(month)
+        .collection('data')
+        .doc(branchDoc.id);
+
+      batch.set(ref, {
+        branchName    : branchDoc.data().name,
+        status        : '미제출',
+        deadlineStatus: '미제출',
+        daysOverdue   : 0,
+        files         : initialFiles,
+        createdAt     : admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
+        submittedAt: null,
+        lastUploadAt: null,
+        submitterName: null,
+        locked: false,
+        lockedAt: null,
+        unlockedAt: null,
+        unlockedBy: null,
+      });
+    });
+
+    await batch.commit();
+
+    const [year, mon] = month.split('-').map(Number);
+    const deadline = admin.firestore.Timestamp.fromDate(
+      new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
+    );
+
+    await db.collection('monthlyStats').doc(month).set({
+      month,
+      deadline,
+      total    : branchSnap.docs.length,
+      completed: 0, partial: 0,
+      missing  : branchSnap.docs.length,
+      onTime   : 0, late: 0,
+      completionRate: 0, onTimeRate: 0, avgSubmitDay: 0,
+      lateSubmissions: [], missingBranches: [],
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`${month} 제출 시작 완료: ${branchSnap.docs.length}개 지점`);
+
+    return {
+      success : true,
+      month   : month,
+      count   : branchSnap.docs.length,
+      deadline: deadline.toDate().toISOString(),
+      message : `${month} 제출 시작 완료 (${branchSnap.docs.length}개 지점)`,
+    };
+  }
+);
+
+
+export const analyzeSubmission = https.onCall(
+  {
+    memory: '512MiB',
+    timeoutSeconds: 120,
+    secrets: ['GEMINI_API_KEY'],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
+  async (request) => {
+    const { month, branchId } = request.data;
+
+    if (!process.env.GEMINI_API_KEY) {
+      console.error('GEMINI_API_KEY secret is not set.');
+      throw new https.HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
+    }
+
+    // 1. 권한 확인
+    if (!request.auth?.uid) {
+      throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new https.HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+    }
+
+    // 2. Firestore에서 파일 URL 조회
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    const submissionDoc = await submissionRef.get();
+    if (!submissionDoc.exists) {
+      throw new https.HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
+    }
+    const submissionData = submissionDoc.data()!;
+
+    // 3. 분석 대상 파일 다운로드 및 텍스트 변환
+    const targetFiles = ['지출내역서', '미수금 관리 내역', '급여대장'];
+    const fileTexts: Record<string, string> = {};
+
+    for (const fileType of targetFiles) {
+      const fileCategory = submissionData.files[fileType];
+      if (!fileCategory?.files?.length) continue;
+
+      // 이미지 파일은 분석에서 제외 (엑셀 파일만 처리)
+      const excelFile = fileCategory.files.find(
+          (f: UploadedFile) => f.filename.endsWith('.xlsx') || f.filename.endsWith('.xls')
+      );
+      if (!excelFile) continue;
+
+      try {
+        const filePath = getPathFromStorageUrl(excelFile.storageUrl);
+        const file = storage.bucket().file(filePath);
+        const [buffer] = await file.download();
+
+        const workbook = XLSX.read(buffer, { type: 'buffer' });
+        let text = '';
+        workbook.SheetNames.forEach(sheetName => {
+          const sheet = workbook.Sheets[sheetName];
+          text += `[${sheetName}]\n`;
+          text += XLSX.utils.sheet_to_csv(sheet) + '\n';
+        });
+
+        // 개인정보 마스킹 및 텍스트 길이 제한
+        text = text
+          .replace(/\d{6}-[1-4]\d{6}/g, '******-*******') // 주민번호
+          .replace(/\d{3}-\d{2,3}-\d{6,}/g, '***-**-******') // 계좌번호
+          .replace(/\d{4}-\d{4}-\d{4}-\d{4}/g, '****-****-****-****') // 카드번호
+          .slice(0, 10000); // 토큰 제한
+
+        fileTexts[fileType] = text;
+
+      } catch (e) {
+          console.error(`Error processing file ${fileType} for ${branchId}:`, e);
+          // 개별 파일 처리 실패 시 계속 진행
+      }
+    }
+
+    // 4. Gemini API 호출
+    if (Object.keys(fileTexts).length === 0) {
+        throw new https.HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
+    }
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash"});
+
+    const prompt = `
+      다음은 헬스보이짐 ${submissionData.branchName}의 ${month} 재무 자료입니다.
+      아래 항목을 한국어로 간결하게 분석해 주세요.
+      숫자는 반드시 원(₩) 단위로 표시하세요.
+
+      분석 항목:
+      1. 총 지출액과 주요 항목 TOP 3
+      2. 전월과 비교할 수 없는 경우 항목별 비중만 분석
+      3. 미수금 현황 (PT/FC 구분, 합계)
+      4. 급여 총액과 인원 수
+      5. 주의가 필요한 이상 항목 (있는 경우만)
+
+      [지출내역서]
+      ${fileTexts['지출내역서'] || '데이터 없음'}
+
+      [미수금 내역]
+      ${fileTexts['미수금 관리 내역'] || '데이터 없음'}
+
+      [급여대장]
+      ${fileTexts['급여대장'] || '데이터 없음'}
+
+      응답 형식:
+      💰 지출 요약: (2-3줄)
+      💳 미수금: (1-2줄)
+      👥 급여: (1줄)
+      ⚠️ 주의사항: (있으면 1-2줄, 없으면 생략)
+    `;
+
+    try {
+        const result = await model.generateContent(prompt);
+        const response = result.response;
+        const aiSummary = response.text();
+
+        // 5. Firestore 저장
+        await submissionRef.update({
+          aiSummary,
+          aiAnalyzedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+        return { success: true, aiSummary };
+    } catch(e: any) {
+        console.error("Gemini API call failed:", e);
+        let errorMessage = 'AI 요약 생성 중 서버에서 알 수 없는 오류가 발생했습니다.';
+        if (e instanceof Error) {
+            if (e.message.includes('API key not valid')) {
+                errorMessage = '설정된 Gemini API 키가 유효하지 않습니다. 관리자에게 문의하세요.';
+            } else if (e.message.includes('429')) {
+                errorMessage = 'AI 분석 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.';
+            } else {
+                errorMessage = `AI 분석 API 호출 중 오류가 발생했습니다: ${e.message}`;
+            }
+        }
+        throw new https.HttpsError('internal', errorMessage);
+    }
+  }
+);
+
+
+// --- Notification Functions ---
+
+export const sendSubmitCompleteNotification = onDocumentUpdated(
+  { document: 'submissions/{month}/data/{branchId}',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'] },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after  = event.data?.after.data();
+    if (!before || !after) return;
+    // Trigger only when locked status changes from false to true
+    if (before.locked === after.locked || !after.locked) return;
+
+    const branch = (await db.collection('branches')
+      .doc(event.params.branchId).get()).data();
+    if (!branch?.phone) {
+        console.log(`SMS not sent: Phone number for branch ${branch?.name} not found.`);
+        return;
+    }
+
+    const [year, mon] = event.params.month.split('-');
+    const sentAt = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+    const message = `${branch.name} ${year}년 ${mon}월 보고서 제출이 완료되었습니다.\n제출 시각: ${sentAt}`;
+    
+    try {
+        await sendAlimtalk({
+            receiver: branch.phone,
+            tplCode: 'UG_9088',
+            subject: '보고서 제출 완료',
+            message,
+            failMsg: `[헬스보이짐] ${message}`,
+        });
+
+        await db.collection('smsLogs').add({
+            type: 'complete',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message,
+            tplCode: 'UG_9088',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: true,
+            sentBy: 'system'
+        });
+    } catch(e: any) {
+        console.error(`[Alimtalk] SubmitComplete send failed for ${branch.name}`, e);
+        await db.collection('smsLogs').add({
+            type: 'complete',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message: `발송 실패: ${e.message}`,
+            tplCode: 'UG_9088',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: false,
+            sentBy: 'system'
+        });
+    }
+  }
+);
+
+export const sendUnlockNotification = onDocumentUpdated(
+  { document: 'submissions/{month}/data/{branchId}',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'] },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after  = event.data?.after.data();
+    if (!before || !after) return;
+    // Trigger only when locked status changes from true to false
+    if (!before.locked || after.locked) return;
+    
+    const branch = (await db.collection('branches')
+      .doc(event.params.branchId).get()).data();
+    if (!branch?.phone) {
+        console.log(`Alimtalk not sent: Phone number for branch ${branch?.name} not found.`);
+        return;
+    }
+
+    const [year, mon] = event.params.month.split('-');
+    const message = `[헬스보이짐] ${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+    
+    try {
+        await sendAlimtalk({
+            receiver: branch.phone,
+            tplCode: 'UG_9094',
+            subject: '보고서 재제출 안내',
+            message,
+            failMsg: `[헬스보이짐] ${message}`,
+        });
+
+        await db.collection('smsLogs').add({
+            type: 'unlock',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message,
+            tplCode: 'UG_9094',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: true,
+            sentBy: 'system'
+        });
+    } catch(e: any) {
+        console.error(`[Alimtalk] Unlock notification send failed for ${branch.name}`, e);
+         await db.collection('smsLogs').add({
+            type: 'unlock',
+            branchName: branch.name,
+            phone: branch.phone,
+            month: event.params.month,
+            message: `발송 실패: ${e.message}`,
+            tplCode: 'UG_9094',
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            success: false,
+            sentBy: 'system'
+        });
+    }
+  }
+);
+
+export const sendDeadlineReminder = onSchedule(
+  {
+    schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
+    timeZone: 'Asia/Seoul',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+  },
+  async () => {
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    const day = now.getDate();
+    const dLabel = day === 14 ? 'D-3 (3일 후 마감)' : day === 16 ? 'D-1 (내일 마감)' : '오늘 자정 마감';
+
+    const snap = await db
+      .collection('submissions').doc(month)
+      .collection('data')
+      .where('status', '!=', '완료')
+      .get();
+    
+    if (snap.empty) {
+        console.log(`[Alimtalk] No branches to remind for ${month} (${dLabel})`);
+        return;
+    }
+    
+    const [year, mon] = month.split('-');
+    const receivers: Array<{ phone: string; name: string; message: string }> = [];
+
+    for (const doc of snap.docs) {
+      const branch = (await db.collection('branches').doc(doc.id).get()).data();
+      if (!branch?.phone) continue;
+
+      const message = `${branch.name} 담당자님, ${year}년 ${mon}월 보고서 마감이 ${dLabel}입니다.\n미제출 항목을 확인하고 제출해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+      receivers.push({ phone: branch.phone, name:  branch.name, message });
+    }
+
+    if (receivers.length === 0) return;
+
+    // 500명씩 나눠서 발송
+    const chunks = [];
+    for (let i = 0; i < receivers.length; i += 500) {
+      chunks.push(receivers.slice(i, i + 500));
+    }
+
+    try {
+        for (const chunk of chunks) {
+          await sendAlimtalkBulk(chunk, 'UG_9091', '보고서 마감 알림');
+          const batch = db.batch();
+          for (const receiver of chunk) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'reminder', branchName: receiver.name, phone: receiver.phone,
+                month, message: receiver.message, tplCode: 'UG_9091',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy: 'system'
+            });
+          }
+          await batch.commit();
+          await new Promise(r => setTimeout(r, 1000));
+        }
+        console.log(`마감 알림 발송: ${receivers.length}명 (${dLabel})`);
+    } catch(e: any) {
+        console.error(`[Alimtalk] Deadline reminder bulk send failed.`, e);
+        const batch = db.batch();
+        for (const receiver of receivers) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'reminder', branchName: receiver.name, phone: receiver.phone,
+                month, message: `발송 실패: ${e.message}`, tplCode: 'UG_9091',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: false, sentBy: 'system'
+            });
+        }
+        await batch.commit();
+    }
+  }
+);
+
+
+export const sendOverdueNotification = onSchedule(
+  {
+    schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
+    timeZone: 'Asia/Seoul',
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+  },
+  async () => {
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    const [year, mon] = month.split('-');
+
+    const snap = await db
+      .collection('submissions').doc(month)
+      .collection('data')
+      .where('status', '==', '미제출')
+      .get();
+
+    if (snap.empty) {
+        console.log(`[Alimtalk] No overdue branches to notify for ${month}`);
+        return;
+    }
+
+    const receivers: Array<{ phone: string; name: string; message: string }> = [];
+
+    for (const doc of snap.docs) {
+      const branch = (await db.collection('branches').doc(doc.id).get()).data();
+      if (!branch?.phone) continue;
+
+      const message = `${branch.name} ${year}년 ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.\n제출: ${process.env.NEXT_PUBLIC_SUBMIT_URL || '포털 접속'}`;
+      receivers.push({ phone: branch.phone, name: branch.name, message });
+    }
+    
+    if (receivers.length === 0) return;
+
+    const chunks = [];
+    for (let i = 0; i < receivers.length; i += 500) {
+      chunks.push(receivers.slice(i, i + 500));
+    }
+    
+    try {
+        for (const chunk of chunks) {
+          await sendAlimtalkBulk(chunk, 'UG_9092', '보고서 마감 초과 안내');
+          const batch = db.batch();
+          for (const receiver of chunk) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'overdue', branchName: receiver.name, phone: receiver.phone,
+                month, message: receiver.message, tplCode: 'UG_9092',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy: 'system'
+            });
+          }
+          await batch.commit();
+          await new Promise(r => setTimeout(r, 1000));
+        }
+    } catch(e: any) {
+        console.error(`[Alimtalk] Overdue notification bulk send failed.`, e);
+        const batch = db.batch();
+        for (const receiver of receivers) {
+            const logRef = db.collection('smsLogs').doc();
+            batch.set(logRef, {
+                type: 'overdue', branchName: receiver.name, phone: receiver.phone,
+                month, message: `발송 실패: ${e.message}`, tplCode: 'UG_9092',
+                sentAt: admin.firestore.FieldValue.serverTimestamp(), success: false, sentBy: 'system'
+            });
+        }
+        await batch.commit();
+    }
+  }
+);
+
+export const sendManualAlimtalk = https.onCall(
+  {
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE'],
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
+  async (request) => {
+    // 관리자 권한 확인
+    if (!request.auth?.uid) {
+      throw new HttpsError('unauthenticated', '로그인 필요');
+    }
+    const adminDoc = await db.collection('admins')
+      .doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new HttpsError('permission-denied', '관리자만 발송 가능');
+    }
+
+    const { branchId, month } = request.data;
+    if (!month) {
+      throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
+    }
+
+    // 지점 정보 조회
+    const branchDoc = await db.collection('branches').doc(branchId).get();
+    const branch = branchDoc.data();
+    if (!branch?.phone) {
+      throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
+    }
+
+    const [, mon] = month.split('-');
+    const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
+
+    try {
+        await sendAlimtalk({
+            receiver: branch.phone,
+            tplCode: 'UG_9095',
+            subject: '헬스보이짐 안내',
+            message,
+            failMsg: `[헬스보이짐] ${message}`,
+        });
+
+        // 발송 이력 저장
+        const adminData = adminDoc.data();
+        await db.collection('smsLogs').add({
+          type      : 'manual',
+          branchId,
+          branchName: branch.name,
+          phone     : branch.phone,
+          month,
+          message,
+          tplCode   : 'UG_9095',
+          sentAt    : admin.firestore.FieldValue.serverTimestamp(),
+          success   : true,
+          sentBy    : adminData?.name || adminData?.email || '관리자',
+        });
+
+        return { success: true };
+    } catch (e: any) {
+        console.error(`[Alimtalk] Manual send to ${branch.name} failed`, e);
+        // Do not log to DB on failure, just throw a clear error to the client
+        throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
+    }
+  }
+);

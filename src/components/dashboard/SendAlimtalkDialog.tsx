@@ -11,19 +11,19 @@ import {
 } from "@/components/ui/dialog"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Loader2, MessageSquareWarning } from "lucide-react"
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useFirebaseApp } from "@/firebase"
 import { getFunctions, httpsCallable } from "firebase/functions"
 import { useToast } from "@/hooks/use-toast"
 import { Submission } from "@/lib/types"
 
-interface SendSmsDialogProps {
+interface SendAlimtalkDialogProps {
   submission: Submission;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function SendSmsDialog({ submission, open, onOpenChange }: SendSmsDialogProps) {
+export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimtalkDialogProps) {
   const [isLoading, setIsLoading] = useState(false);
   const app = useFirebaseApp();
   const { toast } = useToast();
@@ -76,7 +76,7 @@ export function SendSmsDialog({ submission, open, onOpenChange }: SendSmsDialogP
         <div className="py-4">
             <Alert variant="default" className="bg-muted/50">
                 <MessageSquareWarning className="h-4 w-4" />
-                <AlertTitle>발송될 메시지 내용</AlertTitle>
+                <AlertTitle>발송될 알림톡 내용</AlertTitle>
                 <AlertDescription className="whitespace-pre-wrap font-mono text-sm">
                     {messagePreview}
                 </AlertDescription>

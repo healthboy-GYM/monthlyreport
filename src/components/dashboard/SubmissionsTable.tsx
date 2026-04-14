@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, Bot, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquare } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareText } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -39,7 +39,7 @@ import { Separator } from '../ui/separator';
 import { FinancialSummary } from './FinancialSummary';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { SendSmsDialog } from './SendSmsDialog';
+import { SendAlimtalkDialog } from './SendAlimtalkDialog';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -296,6 +296,10 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 )}
                                 onClick={(e) => {
                                     e.stopPropagation();
+                                    if (sub.status === '미제출') {
+                                        toast({ variant: 'destructive', title: '알림', description: '미제출 상태에서는 잠글 수 없습니다.' });
+                                        return;
+                                    }
                                     if (sub.locked) {
                                     setUnlockTarget(sub);
                                     } else {
@@ -330,7 +334,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 setNotificationTarget(sub);
                               }}
                             >
-                              <MessageSquare className="mr-2 h-4 w-4" />
+                              <MessageSquareText className="mr-2 h-4 w-4" />
                               <span>수동 알림톡 발송</span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -391,7 +395,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
       </div>
       
       {notificationTarget && (
-        <SendSmsDialog 
+        <SendAlimtalkDialog
           submission={notificationTarget}
           open={!!notificationTarget}
           onOpenChange={() => setNotificationTarget(null)}

@@ -26,15 +26,17 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
-import { collection, query, orderBy, writeBatch, doc, serverTimestamp, getDocs, limit } from 'firebase/firestore';
-import { Branch, Submission, fileTypes } from '@/lib/types';
+import { collection, query, orderBy } from 'firebase/firestore';
+import { Branch, Submission } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { format, parseISO } from 'date-fns';
-
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { useFirebaseApp } from '@/firebase';
 
 export default function DashboardPage() {
   const db = useFirestore();
+  const app = useFirebaseApp();
   const months = getMonthsForSelector();
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
   const [searchTerm, setSearchTerm] = React.useState('');
@@ -48,6 +50,10 @@ export default function DashboardPage() {
   }, [db]);
   const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
 
+  const activeBranches = React.useMemo(() => {
+    return branches?.filter(b => b.active) || [];
+  }, [branches]);
+
   const submissionsQuery = React.useMemo(() => {
     if (!db) return null;
     return query(collection(db, 'submissions', currentMonth, 'data'));
@@ -55,52 +61,54 @@ export default function DashboardPage() {
   const { data: submissions, loading: submissionsLoading } = useCollection<Submission>(submissionsQuery);
 
   const { totalBranches, onTime, late, partial, missing } = React.useMemo(() => {
-    if (!branches) {
+    const total = activeBranches.length;
+    if (total === 0) {
       return { totalBranches: 0, onTime: 0, late: 0, partial: 0, missing: 0 };
     }
-    const total = branches.length;
     if (!submissions) {
         return { totalBranches: total, onTime: 0, late: 0, partial: 0, missing: total };
     }
 
+    const submissionMap = new Map(submissions.map(s => [s.id, s]));
     let onTimeCount = 0;
     let lateCount = 0;
     let partialCount = 0;
+    let submittedCount = 0;
 
-    submissions.forEach(s => {
-      if (s.status === '완료') {
-        if (s.deadlineStatus === '기한내') {
-          onTimeCount++;
-        } else if (s.deadlineStatus === '지각') {
-          lateCount++;
+    activeBranches.forEach(branch => {
+      const s = submissionMap.get(branch.id);
+      if (s) {
+        submittedCount++;
+        if (s.status === '완료') {
+          if (s.deadlineStatus === '기한내') {
+            onTimeCount++;
+          } else if (s.deadlineStatus === '지각') {
+            lateCount++;
+          }
+        } else if (s.status === '부분제출') {
+          partialCount++;
         }
-      } else if (s.status === '부분제출') {
-        partialCount++;
       }
     });
-    
-    const submittedIds = new Set(submissions.map(s => s.id));
-    const missingCount = branches.filter(b => !submittedIds.has(b.id)).length;
-    
-    // Add submissions with status '미제출' to missing count
-    const missingSubmissions = submissions.filter(s => s.status === '미제출').length;
 
+    const completedCount = onTimeCount + lateCount;
+    const missingCount = total - completedCount - partialCount;
 
     return {
       totalBranches: total,
       onTime: onTimeCount,
       late: lateCount,
       partial: partialCount,
-      missing: missingCount + missingSubmissions,
+      missing: missingCount,
     }
-  }, [branches, submissions]);
+  }, [activeBranches, submissions]);
   
   const filteredSubmissions = React.useMemo(() => {
-    if (!branches) return [];
+    if (activeBranches.length === 0) return [];
     
     const submissionMap = new Map(submissions?.map(s => [s.id, s]));
     
-    const allSubmissions = branches.map(branch => {
+    const allSubmissions = activeBranches.map(branch => {
       const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
         return { ...existingSubmission, branchName: branch.name };
@@ -125,75 +133,26 @@ export default function DashboardPage() {
         sub.branchName.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
-  }, [branches, submissions, currentMonth, searchTerm]);
+  }, [activeBranches, submissions, currentMonth, searchTerm]);
 
   const isLoading = branchesLoading || submissionsLoading;
   
   const handleStartMonthSubmission = async () => {
-    if (!db || !branches || branches.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: '오류',
-        description: '지점 정보를 불러올 수 없습니다.',
-      });
+    if (!app) {
+      toast({ variant: 'destructive', title: '오류', description: 'Firebase 앱을 초기화할 수 없습니다.' });
       return;
     }
-
     setIsStartingMonth(true);
     setShowStartMonthDialog(false);
 
     try {
-      const monthToStart = getMonthsForSelector()[0].value;
-
-      // Check if submissions for this month already exist
-      const submissionsCollectionRef = collection(db, 'submissions', monthToStart, 'data');
-      const checkQuery = query(submissionsCollectionRef, limit(1));
-      const checkSnapshot = await getDocs(checkQuery);
-
-      if (!checkSnapshot.empty) {
-        toast({
-          variant: "destructive",
-          title: "이미 시작됨",
-          description: `${monthToStart}월 제출이 이미 시작되었습니다.`,
-        });
-        setIsStartingMonth(false);
-        return;
-      }
-
-      const batch = writeBatch(db);
+      const functions = getFunctions(app, 'us-central1');
+      const startMonthlySubmissionFn = httpsCallable(functions, 'startMonthlySubmission');
+      const result = await startMonthlySubmissionFn();
       
-      const initialFiles: Submission['files'] = fileTypes.reduce((acc, fileType) => {
-        acc[fileType] = {
-          files: [],
-          isComplete: false,
-          requirement: { type: 'min', value: 0, description: ''}
-        };
-        return acc;
-      }, {} as Submission['files']);
-      
-      branches.forEach((branch) => {
-        if (branch.active) {
-          const subDocRef = doc(db, 'submissions', monthToStart, 'data', branch.id);
-          const newSubmissionData: Omit<Submission, 'id' | 'region'> = {
-            branchName: branch.name,
-            status: '미제출',
-            deadlineStatus: '미제출',
-            daysOverdue: 0,
-            updatedAt: serverTimestamp(),
-            files: initialFiles,
-            month: monthToStart,
-            submittedAt: null,
-            lastUploadAt: null,
-          };
-          batch.set(subDocRef, newSubmissionData);
-        }
-      });
-
-      await batch.commit();
-
       toast({
         title: '성공',
-        description: `${monthToStart} 제출이 시작되었습니다. 모든 활성 지점의 상태가 '미제출'로 초기화되었습니다.`,
+        description: (result.data as any).message || `${currentMonth} 제출이 시작되었습니다.`,
       });
 
     } catch (error: any) {
@@ -201,7 +160,7 @@ export default function DashboardPage() {
       toast({
         variant: 'destructive',
         title: '제출 시작 실패',
-        description: '월별 제출을 시작하는 중 오류가 발생했습니다.',
+        description: error.message || '월별 제출을 시작하는 중 오류가 발생했습니다.',
       });
     } finally {
       setIsStartingMonth(false);
