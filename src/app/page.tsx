@@ -11,6 +11,7 @@ import Logo from '@/components/Logo';
 import { useAuth, useUser } from '@/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { useToast } from '@/hooks/use-toast';
+import Link from 'next/link';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -131,6 +132,13 @@ export default function LoginPage() {
                 {isLoading ? <Loader2 className="animate-spin" /> : '로그인'}
               </Button>
             </form>
+            <div className="mt-4 flex justify-center">
+              <Button variant="link" asChild className="text-muted-foreground hover:text-primary">
+                <Link href="/submit">
+                  지점 자료 제출 페이지로 이동
+                </Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>

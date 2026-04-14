@@ -36,7 +36,7 @@ export function StatCards({ total, onTime, late, partial, missing }: StatCardsPr
         </Card>
         <Card className="hover:border-destructive transition-colors cursor-pointer">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">지각 완료</CardTitle>
+            <CardTitle className="text-sm font-medium">지각 제출</CardTitle>
             <Clock className="h-4 w-4 text-destructive" />
             </CardHeader>
             <CardContent>
