@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MoreHorizontal, Edit, Trash2 } from 'lucide-react';
 import { AlimtalkTemplate } from '@/lib/types';
-import { AlimtalkTemplateDialog } from './AlimtalkTemplateDialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useFirebaseApp } from '@/firebase';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -15,6 +14,7 @@ import { Loader2 } from 'lucide-react';
 interface AlimtalkTemplatesTableProps {
     templates: AlimtalkTemplate[];
     onRefresh: () => void;
+    onEdit: (template: AlimtalkTemplate) => void;
 }
 
 const getStatusBadge = (inspStatus: string, status: string) => {
@@ -29,8 +29,7 @@ const getStatusBadge = (inspStatus: string, status: string) => {
     }
 };
 
-export function AlimtalkTemplatesTable({ templates, onRefresh }: AlimtalkTemplatesTableProps) {
-    const [editingTemplate, setEditingTemplate] = useState<AlimtalkTemplate | null>(null);
+export function AlimtalkTemplatesTable({ templates, onRefresh, onEdit }: AlimtalkTemplatesTableProps) {
     const [deletingTemplate, setDeletingTemplate] = useState<AlimtalkTemplate | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     
@@ -38,6 +37,11 @@ export function AlimtalkTemplatesTable({ templates, onRefresh }: AlimtalkTemplat
     const { toast } = useToast();
 
     const canModify = (template: AlimtalkTemplate) => template.inspStatus !== 'APR';
+    const canDelete = (template: AlimtalkTemplate) => {
+        const isApproved = template.inspStatus === 'APR';
+        const isShared = template.tpl_code.startsWith('D') || template.tpl_code.startsWith('P');
+        return !isApproved && !isShared;
+    }
     
     const handleDelete = async () => {
         if (!deletingTemplate || !app) return;
@@ -87,10 +91,10 @@ export function AlimtalkTemplatesTable({ templates, onRefresh }: AlimtalkTemplat
                                             <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
-                                            <DropdownMenuItem onClick={() => setEditingTemplate(template)} disabled={!canModify(template)}>
+                                            <DropdownMenuItem onClick={() => onEdit(template)} disabled={!canModify(template)}>
                                                 <Edit className="mr-2 h-4 w-4" /> 수정
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onClick={() => setDeletingTemplate(template)} disabled={!canModify(template)} className="text-destructive focus:text-destructive">
+                                            <DropdownMenuItem onClick={() => setDeletingTemplate(template)} disabled={!canDelete(template)} className="text-destructive focus:text-destructive">
                                                 <Trash2 className="mr-2 h-4 w-4" /> 삭제
                                             </DropdownMenuItem>
                                         </DropdownMenuContent>
@@ -104,15 +108,6 @@ export function AlimtalkTemplatesTable({ templates, onRefresh }: AlimtalkTemplat
                     )}
                 </Table>
             </div>
-
-            {editingTemplate && (
-                <AlimtalkTemplateDialog
-                    open={!!editingTemplate}
-                    onOpenChange={() => setEditingTemplate(null)}
-                    onSuccess={onRefresh}
-                    template={editingTemplate}
-                />
-            )}
             
             <AlertDialog open={!!deletingTemplate} onOpenChange={setDeletingTemplate}>
                 <AlertDialogContent>

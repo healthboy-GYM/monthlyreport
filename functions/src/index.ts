@@ -1,4 +1,3 @@
-
 import * as functions from 'firebase-functions/v2';
 import { https } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -1224,7 +1223,7 @@ export const addAlimtalkTemplate = https.onCall(
         const addResult = await addRes.json();
         if (addResult.code !== 0) throw new Error(`템플릿 추가 실패: ${addResult.message}`);
         
-        const tpl_code = addResult.tpl_code;
+        const tpl_code = addResult.data.templtCode;
 
         // 2. Request inspection
         const requestFormData = new URLSearchParams();

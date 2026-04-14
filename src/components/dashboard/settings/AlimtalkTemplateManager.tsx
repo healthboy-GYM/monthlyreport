@@ -16,6 +16,7 @@ export function AlimtalkTemplateManager() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
+    const [editingTemplate, setEditingTemplate] = useState<AlimtalkTemplate | null>(null);
 
     const app = useFirebaseApp();
     const { toast } = useToast();
@@ -30,7 +31,12 @@ export function AlimtalkTemplateManager() {
             const result = await getTemplatesFn();
             const data = result.data as any;
             if (data.list) {
-                setTemplates(data.list);
+                 const mappedTemplates = data.list.map((t: any) => ({
+                    ...t,
+                    tpl_code: t.templtCode,
+                    reg_dt: t.cdate
+                }));
+                setTemplates(mappedTemplates);
             } else {
                 setTemplates([]);
             }
@@ -47,6 +53,21 @@ export function AlimtalkTemplateManager() {
         fetchTemplates();
     }, [fetchTemplates]);
 
+    const handleAddClick = () => {
+        setEditingTemplate(null);
+        setIsDialogOpen(true);
+    }
+
+    const handleEditClick = (template: AlimtalkTemplate) => {
+        setEditingTemplate(template);
+        setIsDialogOpen(true);
+    }
+    
+    const handleDialogSuccess = () => {
+        fetchTemplates();
+        setIsDialogOpen(false);
+    }
+
     return (
         <>
             <Card>
@@ -57,7 +78,7 @@ export function AlimtalkTemplateManager() {
                             알리고(Aligo)에 등록된 알림톡 템플릿을 관리합니다.
                         </CardDescription>
                     </div>
-                    <Button onClick={() => setIsDialogOpen(true)}>
+                    <Button onClick={handleAddClick}>
                         <PlusCircle className="mr-2 h-4 w-4" />
                         템플릿 추가
                     </Button>
@@ -74,14 +95,19 @@ export function AlimtalkTemplateManager() {
                             <AlertDescription>{error}</AlertDescription>
                         </Alert>
                     ) : (
-                        <AlimtalkTemplatesTable templates={templates} onRefresh={fetchTemplates} />
+                        <AlimtalkTemplatesTable 
+                            templates={templates} 
+                            onRefresh={fetchTemplates}
+                            onEdit={handleEditClick}
+                        />
                     )}
                 </CardContent>
             </Card>
             <AlimtalkTemplateDialog
                 open={isDialogOpen}
                 onOpenChange={setIsDialogOpen}
-                onSuccess={fetchTemplates}
+                onSuccess={handleDialogSuccess}
+                template={editingTemplate}
             />
         </>
     );
