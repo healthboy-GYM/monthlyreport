@@ -119,4 +119,5 @@ export interface SmsLog {
   sentAt: Timestamp | string;
   success: boolean;
   sentBy: string; // 'system' or admin name/email
+  tplCode?: string;
 }

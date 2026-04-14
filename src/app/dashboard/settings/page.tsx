@@ -12,6 +12,7 @@ import { Separator } from '@/components/ui/separator';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
 import { IpChecker } from '@/components/dashboard/settings/IpChecker';
+import { SmsStats } from '@/components/dashboard/settings/SmsStats';
 
 export default function SettingsPage() {
   const { admin, loading: userLoading } = useUser();
@@ -62,6 +63,7 @@ export default function SettingsPage() {
           
           <IpChecker />
 
+          <SmsStats />
         </>
       ) : (
         <Alert>

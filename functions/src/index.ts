@@ -1,3 +1,4 @@
+'use server';
 
 import * as functions from 'firebase-functions/v2';
 import { https } from 'firebase-functions/v2';
@@ -630,7 +631,7 @@ export const analyzeSubmission = https.onCall(
 
 export const sendSubmitCompleteNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -688,7 +689,7 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
 
 export const sendUnlockNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -711,7 +712,7 @@ export const sendUnlockNotification = onDocumentUpdated(
     const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
+            linkType: 'WL',
             linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
@@ -760,7 +761,7 @@ export const sendDeadlineReminder = onSchedule(
   {
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -788,7 +789,7 @@ export const sendDeadlineReminder = onSchedule(
     const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
+            linkType: 'WL',
             linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
@@ -856,7 +857,7 @@ export const sendOverdueNotification = onSchedule(
   {
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -882,7 +883,7 @@ export const sendOverdueNotification = onSchedule(
     const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
+            linkType: 'WL',
             linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
@@ -944,7 +945,7 @@ export const sendOverdueNotification = onSchedule(
 
 export const sendManualAlimtalk = https.onCall(
   {
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -1096,6 +1097,42 @@ export const getOutboundIp = https.onCall(
     } catch (error: any) {
       console.error("Error fetching outbound IP:", error);
       throw new HttpsError('internal', error.message || 'IP 조회 중 알 수 없는 오류가 발생했습니다.');
+    }
+  }
+);
+
+export const getAligoRemain = https.onCall(
+  { 
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC' as const,
+  },
+  async (request) => {
+    // Only allow admins to call this
+    if (!request.auth?.uid) {
+        throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+        throw new HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+    }
+    
+    const formData = new URLSearchParams();
+    formData.append('apikey',  process.env.ALIGO_API_KEY!);
+    formData.append('userid',  process.env.ALIGO_USER_ID!);
+
+    try {
+        const res = await fetch('https://kakaoapi.aligo.in/akv10/heartinfo/', {
+          method: 'POST', body: formData
+        });
+        const result = await res.json();
+        if (result.code !== 0) {
+            throw new Error(result.message || '알리고 잔여량 조회에 실패했습니다.');
+        }
+        return result;
+    } catch (error: any) {
+        console.error("Error fetching aligo remain points:", error);
+        throw new HttpsError('internal', error.message || '잔여량 조회 중 오류가 발생했습니다.');
     }
   }
 );
