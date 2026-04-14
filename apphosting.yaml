@@ -6,7 +6,7 @@ runConfig:
   # more instances in response to increased traffic.
   maxInstances: 1
   vpcAccess:
-    # IMPORTANT: Replace [YOUR_PROJECT_ID] with your actual project ID.
+    # IMPORTANT: Replace healthboy-branches with your actual project ID.
     # The VPC connector must be created in the 'asia-northeast3' region.
-    connector: 'projects/[YOUR_PROJECT_ID]/locations/asia-northeast3/connectors/hbportal-connector'
+    connector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us'
     egress: ALL_TRAFFIC # Forces all outbound traffic through the VPC connector
