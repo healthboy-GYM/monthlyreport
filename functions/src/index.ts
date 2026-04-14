@@ -1,6 +1,7 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https, HttpsError } from 'firebase-functions/v2/https';
+import { https } from 'firebase-functions/v2';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
@@ -198,7 +199,7 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
         branchName = branchDoc.data()!.name as string;
     } catch (error: any) {
         console.error(`Firestore에서 지점 정보 조회 실패. 서비스 계정에 'Cloud Datastore 사용자' 역할이 필요합니다.`, error.message);
-        throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
+        throw new https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
     }
 
     const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
@@ -388,11 +389,11 @@ export const startMonthlySubmission = https.onCall(
   async (request) => {
     try {
       if (!request.auth?.uid) {
-        throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
+        throw new HttpsError('unauthenticated', '로그인 필요');
       }
       const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
       if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-        throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
+        throw new HttpsError('permission-denied', '관리자만 실행 가능');
       }
 
       const now   = new Date();
@@ -400,7 +401,7 @@ export const startMonthlySubmission = https.onCall(
 
       const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
       if (!existing.empty) {
-        throw new functions.https.HttpsError(
+        throw new HttpsError(
           'already-exists',
           `${month} 제출이 이미 시작되었습니다.`
         );
@@ -497,23 +498,23 @@ export const analyzeSubmission = https.onCall(
 
     if (!process.env.GEMINI_API_KEY) {
       console.error('GEMINI_API_KEY secret is not set.');
-      throw new https.HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
+      throw new HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
     }
 
     // 1. 권한 확인
     if (!request.auth?.uid) {
-      throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
     }
     const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
     if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-      throw new https.HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+      throw new HttpsError('permission-denied', '관리자만 실행 가능합니다.');
     }
 
     // 2. Firestore에서 파일 URL 조회
     const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
     const submissionDoc = await submissionRef.get();
     if (!submissionDoc.exists) {
-      throw new https.HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
+      throw new HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
     }
     const submissionData = submissionDoc.data()!;
 
@@ -561,7 +562,7 @@ export const analyzeSubmission = https.onCall(
 
     // 4. Gemini API 호출
     if (Object.keys(fileTexts).length === 0) {
-        throw new https.HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
+        throw new HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
     }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
@@ -619,7 +620,7 @@ export const analyzeSubmission = https.onCall(
                 errorMessage = `AI 분석 API 호출 중 오류가 발생했습니다: ${e.message}`;
             }
         }
-        throw new https.HttpsError('internal', errorMessage);
+        throw new HttpsError('internal', errorMessage);
     }
   }
 );
