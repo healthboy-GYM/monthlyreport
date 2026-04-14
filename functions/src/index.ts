@@ -1,4 +1,3 @@
-'use server';
 
 import * as functions from 'firebase-functions/v2';
 import { https } from 'firebase-functions/v2';
@@ -200,7 +199,7 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
         branchName = branchDoc.data()!.name as string;
     } catch (error: any) {
         console.error(`Firestore에서 지점 정보 조회 실패. 서비스 계정에 'Cloud Datastore 사용자' 역할이 필요합니다.`, error.message);
-        throw new https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
+        throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
     }
 
     const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
@@ -707,7 +706,7 @@ export const sendUnlockNotification = onDocumentUpdated(
     const [year, mon] = event.params.month.split('-');
     const message = `${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.`;
     
-    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const failMsg = `${message}\n제출: ${submitUrl}`;
     const button: AlimtalkButton = {
         button: [{
@@ -785,7 +784,7 @@ export const sendDeadlineReminder = onSchedule(
     const [year, mon] = month.split('-');
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton, failMsg?: string }> = [];
 
-    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
@@ -879,7 +878,7 @@ export const sendOverdueNotification = onSchedule(
 
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
 
-    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
     const button: AlimtalkButton = {
         button: [{
             name: '제출 페이지로 이동',
@@ -950,81 +949,99 @@ export const sendManualAlimtalk = https.onCall(
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async (request) => {
-    // 관리자 권한 확인
+    // 1. Auth check
     if (!request.auth?.uid) {
       throw new HttpsError('unauthenticated', '로그인 필요');
     }
-    const adminDoc = await db.collection('admins')
-      .doc(request.auth.uid).get();
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
     if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
       throw new HttpsError('permission-denied', '관리자만 발송 가능');
     }
+    const adminData = adminDoc.data();
+    const sentBy = adminData?.name || adminData?.email || '관리자';
 
-    const { branchId, month } = request.data;
-    if (!month) {
-      throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
-    }
+    // 2. Get data
+    const { branchId, branchIds, month, message, tplCode, subject } = request.data;
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
 
-    // 지점 정보 조회
-    const branchDoc = await db.collection('branches').doc(branchId).get();
-    const branch = branchDoc.data();
-    if (!branch?.phone) {
-      throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
-    }
+    // 3. Handle Bulk Send
+    if (branchIds && Array.isArray(branchIds) && branchIds.length > 0) {
+      if (!message || !tplCode || !subject) {
+        throw new HttpsError('invalid-argument', '일괄 발송 시 메시지, 템플릿 코드, 제목은 필수입니다.');
+      }
+      
+      const allBranchDocs = await db.collection('branches').where(admin.firestore.FieldPath.documentId(), 'in', branchIds).get();
 
-    const [, mon] = month.split('-');
-    const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
-    
-    const submitUrl = 'https://studio--healthboy-branches.us-central1.hosted.app/submit';
-    const failMsg = `${message}\n제출: ${submitUrl}`;
-    
-    const button: AlimtalkButton = {
-        button: [
-            {
-                name: '채널추가',
-                linkType: 'AC',
-                linkTypeName: '채널 추가',
-            },
-            {
-                name: '제출하기',
-                linkType: 'WL',
-                linkTypeName: '웹링크',
-                linkMo: submitUrl,
-                linkPc: submitUrl,
-            }
-        ]
-    };
+      const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
+      allBranchDocs.forEach(doc => {
+        const branch = doc.data();
+        if (branch.phone) {
+           const personalizedMessage = message.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month ? month.split('-')[1] + '월' : '');
+           const button: AlimtalkButton | undefined = tplCode === 'UG_9095' && submitUrl ? {
+                button: [
+                    { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+                    { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+                ]
+            } : undefined;
+            const failMsg = `${personalizedMessage}\n제출: ${submitUrl}`;
 
-    try {
-        await sendAlimtalk({
-            receiver: branch.phone,
-            tplCode: 'UG_9095',
-            subject: '헬스보이짐 안내',
-            message,
-            button,
-            failMsg,
+           receivers.push({ phone: branch.phone, name: branch.name, message: personalizedMessage, button, failMsg });
+        }
+      });
+
+      if (receivers.length === 0) {
+        return { message: '발송 대상 중 유효한 연락처를 가진 지점이 없습니다.'};
+      }
+
+      try {
+        await sendAlimtalkBulk(receivers, tplCode, subject);
+        const batch = db.batch();
+        receivers.forEach(receiver => {
+          const logRef = db.collection('smsLogs').doc();
+          batch.set(logRef, {
+            type: 'manual', branchName: receiver.name, phone: receiver.phone,
+            month, message: receiver.message, tplCode,
+            sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy,
+          });
         });
-
-        // 발송 이력 저장
-        const adminData = adminDoc.data();
-        await db.collection('smsLogs').add({
-          type      : 'manual',
-          branchId,
-          branchName: branch.name,
-          phone     : branch.phone,
-          month,
-          message,
-          tplCode   : 'UG_9095',
-          sentAt    : admin.firestore.FieldValue.serverTimestamp(),
-          success   : true,
-          sentBy    : adminData?.name || adminData?.email || '관리자',
-        });
-
-        return { success: true };
-    } catch (e: any) {
-        console.error(`[Alimtalk] Manual send to ${branch.name} failed`, e);
-        throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
+        await batch.commit();
+        return { message: `${receivers.length}개 지점에 알림톡을 성공적으로 발송했습니다.`};
+      } catch (e: any) {
+        throw new HttpsError('internal', `일괄 발송 중 오류 발생: ${e.message}`);
+      }
     }
+    
+    // 4. Handle Single Send
+    if (branchId) {
+        if (!month) throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
+        const branchDoc = await db.collection('branches').doc(branchId).get();
+        const branch = branchDoc.data();
+        if (!branch?.phone) throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
+
+        const singleMessage = `#{지점명} #{월} 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month.split('-')[1] + '월');
+        const failMsg = `${singleMessage}\n제출: ${submitUrl}`;
+        
+        const button: AlimtalkButton = {
+            button: [
+                { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+                { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+            ]
+        };
+
+        try {
+            await sendAlimtalk({ receiver: branch.phone, tplCode: 'UG_9095', subject: '헬스보이짐 안내', message: singleMessage, button, failMsg });
+            await db.collection('smsLogs').add({
+              type: 'manual', branchId, branchName: branch.name, phone: branch.phone, month,
+              message: singleMessage, tplCode: 'UG_9095', sentAt: admin.firestore.FieldValue.serverTimestamp(),
+              success: true, sentBy
+            });
+            return { success: true };
+        } catch (e: any) {
+            throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
+        }
+    }
+
+    throw new HttpsError('invalid-argument', 'branchId 또는 branchIds 파라미터가 필요합니다.');
   }
 );
 

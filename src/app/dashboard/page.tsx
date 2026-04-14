@@ -144,8 +144,9 @@ export default function DashboardPage() {
       );
     }
     
-    return filtered;
+    return filtered.sort((a, b) => a.branchName.localeCompare(b.branchName));
   }, [allSubmissionsForMonth, searchTerm, statusFilter]);
+
 
   const isLoading = branchesLoading || submissionsLoading;
   

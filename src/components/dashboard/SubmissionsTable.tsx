@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Table,
   TableBody,
@@ -9,9 +9,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2 } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2, Send } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -40,6 +41,8 @@ import { FinancialSummary } from './FinancialSummary';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { SendAlimtalkDialog } from './SendAlimtalkDialog';
+import { BulkAlimtalkDialog } from './BulkAlimtalkDialog';
+
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -76,10 +79,17 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [lockTarget, setLockTarget] = useState<Submission | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<Submission | null>(null);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
+  const [isBulkSendOpen, setIsBulkSendOpen] = useState(false);
+
 
   const { toast } = useToast();
   const db = useFirestore();
   const { admin: adminUser } = useUser();
+
+  useEffect(() => {
+    setSelectedRowIds([]);
+  }, [submissions]);
 
   const toggleRow = (id: string) => {
     setOpenRow(openRow === id ? null : id);
@@ -246,13 +256,44 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     </div>
   )
 
+  const handleSelectAll = (checked: boolean) => {
+    setSelectedRowIds(checked ? submissions.map(s => s.id) : []);
+  };
+
+  const handleSelectRow = (id: string, checked: boolean) => {
+    setSelectedRowIds(prev => checked ? [...prev, id] : prev.filter(rowId => rowId !== id));
+  };
+  
+  const handleSelectNotSubmitted = () => {
+    const notSubmittedIds = submissions.filter(s => s.status === '미제출').map(s => s.id);
+    setSelectedRowIds(notSubmittedIds);
+  };
+  
+  const selectedSubmissions = submissions.filter(s => selectedRowIds.includes(s.id));
+
 
   return (
     <>
+      <div className="flex items-center gap-2 mb-4">
+        <Button 
+            variant="outline" 
+            onClick={handleSelectNotSubmitted}
+            disabled={!submissions.some(s => s.status === '미제출')}
+        >
+            미제출만 선택
+        </Button>
+      </div>
       <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-[40px] px-2">
+                    <Checkbox
+                        checked={selectedRowIds.length > 0 && selectedRowIds.length === submissions.length}
+                        onCheckedChange={handleSelectAll}
+                        aria-label="전체 선택"
+                    />
+                </TableHead>
                 <TableHead className="w-[40px]"></TableHead>
                 <TableHead>지점명</TableHead>
                 <TableHead className="text-center w-[120px]">제출상태</TableHead>
@@ -267,6 +308,13 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
               {submissions.map((sub) => (
                 <React.Fragment key={sub.id}>
                     <TableRow id={`submission-row-${sub.id}`} data-state={openRow === sub.id ? 'open' : 'closed'} >
+                      <TableCell className="px-2">
+                         <Checkbox
+                            checked={selectedRowIds.includes(sub.id)}
+                            onCheckedChange={(checked) => handleSelectRow(sub.id, !!checked)}
+                            aria-label={`${sub.branchName} 선택`}
+                        />
+                      </TableCell>
                       <TableCell className="p-0">
                          <Button variant="ghost" size="icon" onClick={() => toggleRow(sub.id)} className="mx-auto">
                             <ChevronRight className={cn("h-4 w-4 transition-transform", openRow === sub.id && "rotate-90")} />
@@ -345,7 +393,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={8} className="p-0 border-none">
+                      <TableCell colSpan={9} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
@@ -396,6 +444,26 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             </TableBody>
           </Table>
       </div>
+
+       {selectedRowIds.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 p-4">
+            <div className="max-w-xl mx-auto">
+                <div className="flex items-center justify-between gap-4 p-3 rounded-xl shadow-2xl bg-background border animate-in slide-in-from-bottom-10">
+                    <div className="font-semibold">
+                        {selectedRowIds.length}개 지점 선택됨
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => setSelectedRowIds([])}>선택 해제</Button>
+                        <Button size="sm" onClick={() => setIsBulkSendOpen(true)}>
+                            <Send className="mr-2 h-4 w-4" />
+                            알림톡 일괄 발송
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        </div>
+      )}
+
       
       {notificationTarget && (
         <SendAlimtalkDialog
@@ -403,6 +471,14 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
           open={!!notificationTarget}
           onOpenChange={() => setNotificationTarget(null)}
         />
+      )}
+
+      {selectedSubmissions.length > 0 && (
+          <BulkAlimtalkDialog 
+            submissions={selectedSubmissions}
+            open={isBulkSendOpen}
+            onOpenChange={setIsBulkSendOpen}
+          />
       )}
 
       <AlertDialog open={!!unlockTarget} onOpenChange={(o) => !isSubmittingAction && setUnlockTarget(null)}>
