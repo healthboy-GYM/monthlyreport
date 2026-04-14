@@ -8,9 +8,12 @@
         "email": { "type": "string", "format": "email" },
         "name": { "type": "string" },
         "isAdmin": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["master", "admin"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "description": "UID of the master admin who created this account." },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["email", "isAdmin", "createdAt"]
+      "required": ["email", "isAdmin", "role", "active", "createdAt"]
     },
     "Branch": {
       "title": "Branch",

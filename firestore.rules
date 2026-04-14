@@ -4,9 +4,12 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // Helper function to check if the user is an administrator.
-    // Admin status is determined by the existence of a document in the /admins collection.
     function isAdmin() {
       return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isMaster() {
+      return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'master';
     }
 
     // Branch list: Readable by anyone for the dropdown, writable only by admins.
@@ -30,10 +33,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Admin info: A user can manage their own admin document.
+    // Admin info:
     match /admins/{uid} {
-      allow read, write: if request.auth.uid == uid;
+      // Read: Any admin can read the list of other admins to display in settings.
+      allow read: if isAdmin();
+      
+      // Create: Only a master admin can create other admins (enforced by cloud function).
+      allow create: if isMaster();
+      
+      // Update: Master can update any field. A regular admin can only update their own name.
+      allow update: if isMaster() || (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));
+
+      // Delete: Deletions are disallowed for safety. Use the 'active' flag instead.
+      allow delete: if false;
     }
+
 
     // Reminder logs: Readable and writable by admins.
     match /remindLogs/{docId} {

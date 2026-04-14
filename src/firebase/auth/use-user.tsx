@@ -3,10 +3,11 @@ import { useState, useEffect } from 'react';
 import { User } from 'firebase/auth';
 import { useAuth, useFirestore } from '@/firebase';
 import { doc, getDoc } from 'firebase/firestore';
+import { Admin } from '@/lib/types';
 
 interface UseUserResult {
   user: User | null;
-  isAdmin: boolean;
+  admin: Admin | null;
   loading: boolean;
 }
 
@@ -14,7 +15,7 @@ export const useUser = (): UseUserResult => {
   const auth = useAuth();
   const db = useFirestore();
   const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [admin, setAdmin] = useState<Admin | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -24,20 +25,36 @@ export const useUser = (): UseUserResult => {
     }
 
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
-      setUser(user);
       if (user) {
         try {
           const adminDocRef = doc(db, 'admins', user.uid);
           const adminDocSnap = await getDoc(adminDocRef);
-          setIsAdmin(adminDocSnap.exists() && adminDocSnap.data().isAdmin === true);
+          
+          if (adminDocSnap.exists()) {
+            const adminData = { id: adminDocSnap.id, ...adminDocSnap.data() } as Admin;
+            
+            if (adminData.active === false) {
+              setAdmin(null);
+              setUser(null);
+              await auth.signOut();
+            } else {
+              setAdmin(adminData);
+              setUser(user);
+            }
+          } else {
+            setAdmin(null);
+            setUser(user); 
+          }
         } catch (error) {
           console.error("Error checking admin status:", error);
-          setIsAdmin(false);
+          setAdmin(null);
+          setUser(user);
         } finally {
           setLoading(false);
         }
       } else {
-        setIsAdmin(false);
+        setUser(null);
+        setAdmin(null);
         setLoading(false);
       }
     });
@@ -45,5 +62,5 @@ export const useUser = (): UseUserResult => {
     return () => unsubscribe();
   }, [auth, db]);
 
-  return { user, isAdmin, loading };
+  return { user, admin, loading };
 };

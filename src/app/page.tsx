@@ -8,8 +8,9 @@ import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import Logo from '@/components/Logo';
-import { useAuth, useUser } from '@/firebase';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { useAuth, useUser, useFirestore } from '@/firebase';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 export default function LoginPage() {
@@ -18,21 +19,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  
   const auth = useAuth();
-  const { user, isAdmin } = useUser();
+  const db = useFirestore();
+  const { user, admin, loading: userLoading } = useUser();
   const { toast } = useToast();
 
   useEffect(() => {
-    if (user) {
-      if (isAdmin) {
-        router.push('/dashboard');
-      }
+    if (user && admin) {
+      router.push('/dashboard');
     }
-  }, [user, isAdmin, router]);
+  }, [user, admin, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth) return;
+    if (!auth || !db) return;
 
     setIsLoading(true);
     setError('');
@@ -41,12 +42,29 @@ export default function LoginPage() {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const loggedInUser = userCredential.user;
 
-      // The useEffect will handle redirection.
-      toast({
-        title: "로그인 성공",
-        description: `${loggedInUser.email}님, 환영합니다.`
-      })
+      const adminDocRef = doc(db, 'admins', loggedInUser.uid);
+      const adminDocSnap = await getDoc(adminDocRef);
 
+      if (adminDocSnap.exists() && adminDocSnap.data().active === true) {
+        toast({
+          title: "로그인 성공",
+          description: `${loggedInUser.email}님, 환영합니다.`
+        });
+        // useEffect will handle redirection
+      } else {
+        let message = '관리자 계정이 아니거나 접근 권한이 없습니다.';
+        if (adminDocSnap.exists() && adminDocSnap.data().active === false) {
+          message = '비활성화된 계정입니다. 관리자에게 문의하세요.';
+        }
+        await signOut(auth);
+        setError(message);
+        toast({
+          variant: 'destructive',
+          title: '로그인 실패',
+          description: message,
+        });
+        setIsLoading(false);
+      }
     } catch (error: any) {
       setError('이메일 또는 비밀번호가 올바르지 않습니다.');
       toast({
@@ -58,7 +76,7 @@ export default function LoginPage() {
     }
   };
 
-  if (user) {
+  if (userLoading || (user && admin)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 dark:bg-gray-900 p-4">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />

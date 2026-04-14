@@ -72,6 +72,9 @@ export interface Admin {
   email: string;
   name: string;
   isAdmin: boolean;
+  role: 'master' | 'admin';
+  active: boolean;
+  createdBy?: string;
   createdAt: Timestamp | string;
 }
 

@@ -423,9 +423,6 @@ export const startMonthlySubmission = functions.https.onCall(
     fileTypes.forEach((type: FileType) => {
         initialFiles[type] = {
             files: [],
-            count: 0,
-            required: fileRequirements[type].value,
-            uploaded: false,
             isComplete: false,
             requirement: fileRequirements[type],
         };
@@ -962,8 +959,63 @@ export const sendManualAlimtalk = https.onCall(
         return { success: true };
     } catch (e: any) {
         console.error(`[Alimtalk] Manual send to ${branch.name} failed`, e);
-        // Do not log to DB on failure, just throw a clear error to the client
-        throw new HttpsError('internal', e.message || '알림톡 발송 중 서버 오류가 발생했습니다.');
+        throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
+    }
+  }
+);
+
+
+export const createAdminAccount = https.onCall(
+  {
+    secrets: [], // No secrets needed for auth/firestore admin ops
+    cors: [
+      "https://hbportal.web.app",
+      "https://studio--healthboy-branches.us-central1.hosted.app",
+      "https://6000-firebase-studio-1775525460018.cluster-va5f6x3wzzh4stde63ddr3qgge.cloudworkstations.dev",
+      "http://localhost:3000",
+      "http://localhost:9002",
+    ]
+  },
+  async (request) => {
+    const callerUid = request.auth?.uid;
+    if (!callerUid) {
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+
+    const adminDoc = await db.collection('admins').doc(callerUid).get();
+    if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+      throw new HttpsError('permission-denied', '마스터 관리자만 계정을 생성할 수 있습니다.');
+    }
+
+    const { email, name, role, creatorId } = request.data;
+    if (!email || !name || !role) {
+      throw new HttpsError('invalid-argument', '이름, 이메일, 역할은 필수 항목입니다.');
+    }
+
+    try {
+      const userRecord = await admin.auth().createUser({
+        email,
+        displayName: name,
+      });
+
+      await db.collection('admins').doc(userRecord.uid).set({
+        name,
+        email,
+        isAdmin: true,
+        role, // 'admin' or 'master'
+        active: true,
+        createdBy: creatorId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      return { success: true, uid: userRecord.uid };
+
+    } catch (error: any) {
+      if (error.code === 'auth/email-already-exists') {
+        throw new HttpsError('already-exists', '이미 사용 중인 이메일입니다.');
+      }
+      console.error("Error creating admin account:", error);
+      throw new HttpsError('internal', '계정 생성 중 오류가 발생했습니다.');
     }
   }
 );

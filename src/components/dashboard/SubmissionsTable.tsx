@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareText } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -78,7 +78,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
 
   const { toast } = useToast();
   const db = useFirestore();
-  const { user: adminUser } = useUser();
+  const { admin: adminUser } = useUser();
 
   const toggleRow = (id: string) => {
     setOpenRow(openRow === id ? null : id);
@@ -107,7 +107,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         await updateDoc(subDocRef, {
             locked: false,
             unlockedAt: serverTimestamp(),
-            unlockedBy: adminUser.displayName || adminUser.email,
+            unlockedBy: adminUser.name || adminUser.email,
         });
 
         toast({
@@ -334,7 +334,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 setNotificationTarget(sub);
                               }}
                             >
-                              <MessageSquareText className="mr-2 h-4 w-4" />
+                              <MessageSquareWarning className="mr-2 h-4 w-4" />
                               <span>수동 알림톡 발송</span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>

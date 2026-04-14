@@ -12,7 +12,7 @@ import {
   SidebarTrigger,
   SidebarInset,
 } from '@/components/ui/sidebar';
-import { Home, LogOut, Building } from 'lucide-react';
+import { Home, LogOut, Building, Settings } from 'lucide-react';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
@@ -26,16 +26,16 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, isAdmin, loading } = useUser();
+  const { user, admin, loading } = useUser();
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   React.useEffect(() => {
-    if (!loading && !isAdmin) {
+    if (!loading && !admin) {
       router.push('/');
     }
-  }, [user, isAdmin, loading, router]);
+  }, [user, admin, loading, router]);
 
   const handleLogout = async () => {
     if (auth) {
@@ -44,7 +44,7 @@ export default function DashboardLayout({
     }
   };
 
-  if (loading || !user) {
+  if (loading || !user || !admin) {
      return (
       <div className="flex h-screen items-center justify-center">
         <p>Loading...</p>
@@ -83,6 +83,14 @@ export default function DashboardLayout({
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith('/dashboard/settings')}>
+                    <Link href="/dashboard/settings">
+                      <Settings />
+                      계정 및 설정
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarContent>
             <SidebarFooter>
@@ -103,7 +111,7 @@ export default function DashboardLayout({
                 <h1 className="text-xl font-semibold">관리자 대시보드</h1>
               </div>
               <UserNav
-                name={user.displayName || "본사 관리자"}
+                name={admin.name || user.displayName || "본사 관리자"}
                 email={user.email || ""}
                 imageUrl={user.photoURL || undefined}
                 onLogout={handleLogout}
