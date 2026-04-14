@@ -1,25 +1,41 @@
 const KAKAO_API_URL = 'https://kakaoapi.aligo.in/akv10/alimtalk/send/';
-const SENDER_KEY    = '92cff3835512079a571c2f6bf5cabc9c0eb9389f';
+
+export interface AlimtalkButton {
+  button: Array<{
+    name: string;
+    linkType: 'DS' | 'WL' | 'AL' | 'BK' | 'MD' | 'AC';
+    linkTypeName?: string;
+    linkMo?: string;
+    linkPc?: string;
+    linkIos?: string;
+    linkAnd?: string;
+  }>;
+}
 
 interface AlimtalkParams {
-  receiver:  string;   // 수신번호
-  tplCode:   string;   // 템플릿 코드
-  subject:   string;   // 알림톡 제목
-  message:   string;   // 알림톡 내용 (템플릿과 동일하게)
-  failMsg?:  string;   // 카카오 실패 시 대체 SMS 내용
+  receiver:  string;
+  tplCode:   string;
+  subject:   string;
+  message:   string;
+  failMsg?:  string;
+  button?:   AlimtalkButton;
 }
 
 export async function sendAlimtalk(params: AlimtalkParams): Promise<void> {
   const formData = new URLSearchParams();
   formData.append('apikey',      process.env.ALIGO_API_KEY!);
   formData.append('userid',     process.env.ALIGO_USER_ID!);
-  formData.append('senderkey',   SENDER_KEY);
+  formData.append('senderkey',   process.env.ALIGO_SENDER_KEY!);
   formData.append('tpl_code',    params.tplCode);
   formData.append('sender',      process.env.ALIGO_SENDER_PHONE!);
   formData.append('receiver_1',  params.receiver);
   formData.append('recvname_1',  '');
   formData.append('subject_1',   params.subject);
   formData.append('message_1',   params.message);
+
+  if (params.button) {
+    formData.append('button_1', JSON.stringify(params.button));
+  }
 
   // 카카오톡 미설치 또는 실패 시 SMS 대체 발송
   if (params.failMsg) {
@@ -45,17 +61,18 @@ export async function sendAlimtalk(params: AlimtalkParams): Promise<void> {
 
 // 일괄 발송 (최대 500명)
 export async function sendAlimtalkBulk(
-  receivers: Array<{ phone: string; name: string; message: string }>,
+  receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton, failMsg?: string }>,
   tplCode: string,
-  subject: string,
-  failMsg?: string
+  subject: string
 ): Promise<void> {
     if (receivers.length === 0) return;
+    
+    const useFailover = receivers.some(r => !!r.failMsg);
 
     const formData = new URLSearchParams();
     formData.append('apikey',    process.env.ALIGO_API_KEY!);
     formData.append('userid',    process.env.ALIGO_USER_ID!);
-    formData.append('senderkey', SENDER_KEY);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
     formData.append('tpl_code',  tplCode);
     formData.append('sender',    process.env.ALIGO_SENDER_PHONE!);
 
@@ -65,13 +82,16 @@ export async function sendAlimtalkBulk(
         formData.append(`recvname_${n}`, r.name);
         formData.append(`subject_${n}`,  subject);
         formData.append(`message_${n}`,  r.message);
-        if (failMsg) {
-        formData.append(`fsubject_${n}`, subject);
-        formData.append(`fmessage_${n}`, failMsg || r.message);
+        if (r.button) {
+          formData.append(`button_${n}`, JSON.stringify(r.button));
+        }
+        if (r.failMsg) {
+          formData.append(`fsubject_${n}`, subject);
+          formData.append(`fmessage_${n}`, r.failMsg);
         }
     });
 
-    if (failMsg) formData.append('failover', 'Y');
+    if (useFailover) formData.append('failover', 'Y');
     formData.append('testMode', 'N');
 
     const res = await fetch(KAKAO_API_URL, { method: 'POST', body: formData });
