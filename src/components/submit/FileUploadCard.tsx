@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useCallback, useRef } from 'react';
+import Image from 'next/image';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FileCategory, FileType, UploadedFile } from '@/lib/types';
-import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2, Lock } from 'lucide-react';
+import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2, Lock, Download } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { guides } from '@/lib/guides';
@@ -30,6 +31,18 @@ interface FileUploadCardProps {
 
 const allowedFileTypes = ".xlsx, .xls, .pdf, .hwp, .hwpx, .doc, .docx, .zip";
 
+const formFiles: Record<string, { name: string, path: string }[]> = {
+  '미수금 관리 내역': [{ name: '미수금 관리 양식', path: '/guides/26년00월_○○○점_미수금_관리.xlsx' }],
+  '정산표': [{ name: '정산표 양식', path: '/guides/26년00월_○○○점_정산표.xlsx' }],
+  '지출내역서': [{ name: '지출내역서 양식', path: '/guides/26년00월_○○○점_지출내역서.xlsx' }],
+  '환불 리스트': [{ name: '환불 리스트 양식', path: '/guides/26년00월_○○○점_환불리스트.xlsx' }],
+  '급여대장': [
+    { name: '급여 리스트 양식', path: '/guides/26년00월_○○○지점_급여리스트.xlsx' },
+    { name: '총페이롤 양식', path: '/guides/26년01월_○○○지점_총페이롤.xlsx' },
+  ],
+};
+
+
 export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename, isLocked }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -37,6 +50,7 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const guideInfo = guides[fileType];
+  const downloadableForms = formFiles[fileType];
 
   const handleFileSelect = async (files: FileList | null) => {
     if (isLocked || (files && files.length === 0)) return;
@@ -115,6 +129,20 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                 {isComplete ? <Check size={18}/> : <X size={18}/>}
                 <span>{fileCount} / {requirement.description}</span>
              </div>
+             {downloadableForms && downloadableForms.map((form) => (
+                <Tooltip key={form.path}>
+                    <TooltipTrigger asChild>
+                    <Button asChild variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10">
+                        <a href={form.path} download>
+                        <Download className="h-5 w-5" />
+                        </a>
+                    </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>{form.name} 다운로드</p>
+                    </TooltipContent>
+                </Tooltip>
+            ))}
             {guideInfo && (
               <Tooltip>
                 <TooltipTrigger asChild>
