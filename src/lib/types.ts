@@ -121,3 +121,25 @@ export interface SmsLog {
   sentBy: string; // 'system' or admin name/email
   tplCode?: string;
 }
+
+export interface AlimtalkTemplateButton {
+  name: string;
+  linkType: 'DS' | 'WL' | 'AL' | 'BK' | 'MD' | 'AC';
+  linkTypeName?: string; // This is needed for the API but not stored in Aligo's response
+  linkMo?: string;
+  linkPc?: string;
+  linkIos?: string;
+  linkAnd?: string;
+}
+
+export interface AlimtalkTemplate {
+  tpl_code: string;
+  tpl_name: string;
+  tpl_content: string;
+  status: string; // "A" for active etc.
+  inspStatus: "REG" | "REQ" | "APR" | "REJ"; // 등록, 검수요청, 승인, 반려
+  reg_dt: string; // "YYYY-MM-DD HH:MM:SS"
+  buttons?: {
+    button: AlimtalkTemplateButton[];
+  }
+}

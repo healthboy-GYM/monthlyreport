@@ -1168,3 +1168,145 @@ export const getAligoRemain = https.onCall(
     }
   }
 );
+
+const KAKAO_API_BASE = 'https://kakaoapi.aligo.in';
+
+const checkMasterAdmin = async (uid: string | undefined) => {
+    if (!uid) {
+        throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(uid).get();
+    if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+        throw new https.HttpsError('permission-denied', '마스터 관리자만 이 기능을 사용할 수 있습니다.');
+    }
+};
+
+export const getAlimtalkTemplates = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    
+    try {
+        const res = await fetch(`${KAKAO_API_BASE}/akv10/template/list/`, { method: 'POST', body: formData });
+        const result = await res.json();
+        if (result.code !== 0) throw new Error(result.message);
+        return result;
+    } catch (e: any) {
+        console.error("Error fetching Alimtalk templates:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 목록 조회에 실패했습니다.');
+    }
+  }
+);
+
+export const addAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const { tpl_name, tpl_content, buttons } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_name', tpl_name);
+    formData.append('tpl_content', tpl_content);
+    if (buttons) {
+        formData.append('buttons', JSON.stringify(buttons));
+    }
+
+    try {
+        // 1. Add template
+        const addRes = await fetch(`${KAKAO_API_BASE}/akv10/template/add/`, { method: 'POST', body: formData });
+        const addResult = await addRes.json();
+        if (addResult.code !== 0) throw new Error(`템플릿 추가 실패: ${addResult.message}`);
+        
+        const tpl_code = addResult.tpl_code;
+
+        // 2. Request inspection
+        const requestFormData = new URLSearchParams();
+        requestFormData.append('apikey', process.env.ALIGO_API_KEY!);
+        requestFormData.append('userid', process.env.ALIGO_USER_ID!);
+        requestFormData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+        requestFormData.append('tpl_code', tpl_code);
+        
+        const reqRes = await fetch(`${KAKAO_API_BASE}/akv10/template/request/`, { method: 'POST', body: requestFormData });
+        const reqResult = await reqRes.json();
+        if (reqResult.code !== 0) throw new Error(`검수 요청 실패: ${reqResult.message}`);
+
+        return { success: true, tpl_code, message: "템플릿 추가 및 검수 요청이 완료되었습니다."};
+    } catch (e: any) {
+        console.error("Error adding Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 추가에 실패했습니다.');
+    }
+  }
+);
+
+export const modifyAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+     await checkMasterAdmin(request.auth?.uid);
+    const { tpl_code, tpl_name, tpl_content, buttons } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_code', tpl_code);
+    formData.append('tpl_name', tpl_name);
+    formData.append('tpl_content', tpl_content);
+    if (buttons) {
+        formData.append('buttons', JSON.stringify(buttons));
+    }
+    
+    try {
+        // 1. Modify template
+        const modRes = await fetch(`${KAKAO_API_BASE}/akv10/template/modify/`, { method: 'POST', body: formData });
+        const modResult = await modRes.json();
+        if (modResult.code !== 0) throw new Error(`템플릿 수정 실패: ${modResult.message}`);
+        
+        // 2. Request inspection
+        const requestFormData = new URLSearchParams();
+        requestFormData.append('apikey', process.env.ALIGO_API_KEY!);
+        requestFormData.append('userid', process.env.ALIGO_USER_ID!);
+        requestFormData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+        requestFormData.append('tpl_code', tpl_code);
+
+        const reqRes = await fetch(`${KAKAO_API_BASE}/akv10/template/request/`, { method: 'POST', body: requestFormData });
+        const reqResult = await reqRes.json();
+        if (reqResult.code !== 0) throw new Error(`검수 요청 실패: ${reqResult.message}`);
+        
+        return { success: true, message: "템플릿 수정 및 검수 요청이 완료되었습니다." };
+    } catch (e: any) {
+        console.error("Error modifying Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 수정에 실패했습니다.');
+    }
+  }
+);
+
+export const deleteAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const { tpl_code } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_code', tpl_code);
+
+    try {
+        const res = await fetch(`${KAKAO_API_BASE}/akv10/template/del/`, { method: 'POST', body: formData });
+        const result = await res.json();
+        if (result.code !== 0) throw new Error(result.message);
+        return { success: true, message: "템플릿이 삭제되었습니다." };
+    } catch (e: any) {
+        console.error("Error deleting Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 삭제에 실패했습니다.');
+    }
+  }
+);

@@ -13,6 +13,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
 import { IpChecker } from '@/components/dashboard/settings/IpChecker';
 import { SmsStats } from '@/components/dashboard/settings/SmsStats';
+import { AlimtalkTemplateManager } from '@/components/dashboard/settings/AlimtalkTemplateManager';
 
 export default function SettingsPage() {
   const { admin, loading: userLoading } = useUser();
@@ -61,6 +62,8 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
           
+          <AlimtalkTemplateManager />
+
           <IpChecker />
 
           <SmsStats />
