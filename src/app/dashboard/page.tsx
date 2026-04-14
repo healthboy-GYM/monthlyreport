@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { StatCards } from '@/components/dashboard/StatCards';
 import { SubmissionsTable } from '@/components/dashboard/SubmissionsTable';
 import { Button } from '@/components/ui/button';
-import { Download, Search, Filter, MailQuestion, Loader2, ExternalLink } from 'lucide-react';
+import { Download, Search, MailQuestion, Loader2, ExternalLink } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -27,12 +27,16 @@ import { useToast } from "@/hooks/use-toast"
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
 import { collection, query, orderBy } from 'firebase/firestore';
-import { Branch, Submission } from '@/lib/types';
+import { Branch, Submission, SubmissionStatus } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { format, parseISO } from 'date-fns';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useFirebaseApp } from '@/firebase';
+
+import { DeadlineCountdown } from '@/components/dashboard/DeadlineCountdown';
+import { SubmissionDonutChart } from '@/components/dashboard/SubmissionDonutChart';
+import { MissingSubmissionsList } from '@/components/dashboard/MissingSubmissionsList';
 
 export default function DashboardPage() {
   const db = useFirestore();
@@ -40,6 +44,7 @@ export default function DashboardPage() {
   const months = getMonthsForSelector();
   const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
   const [searchTerm, setSearchTerm] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState<SubmissionStatus | 'all'>('all');
   const [showStartMonthDialog, setShowStartMonthDialog] = React.useState(false);
   const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
@@ -73,12 +78,11 @@ export default function DashboardPage() {
     let onTimeCount = 0;
     let lateCount = 0;
     let partialCount = 0;
-    let submittedCount = 0;
+    let missingCount = 0;
 
     activeBranches.forEach(branch => {
       const s = submissionMap.get(branch.id);
       if (s) {
-        submittedCount++;
         if (s.status === '완료') {
           if (s.deadlineStatus === '기한내') {
             onTimeCount++;
@@ -87,12 +91,13 @@ export default function DashboardPage() {
           }
         } else if (s.status === '부분제출') {
           partialCount++;
+        } else { // 미제출
+          missingCount++;
         }
+      } else {
+        missingCount++;
       }
     });
-
-    const completedCount = onTimeCount + lateCount;
-    const missingCount = total - completedCount - partialCount;
 
     return {
       totalBranches: total,
@@ -103,12 +108,12 @@ export default function DashboardPage() {
     }
   }, [activeBranches, submissions]);
   
-  const filteredSubmissions = React.useMemo(() => {
+  const allSubmissionsForMonth = React.useMemo(() => {
     if (activeBranches.length === 0) return [];
     
     const submissionMap = new Map(submissions?.map(s => [s.id, s]));
     
-    const allSubmissions = activeBranches.map(branch => {
+    return activeBranches.map(branch => {
       const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
         return { ...existingSubmission, branchName: branch.name };
@@ -124,16 +129,23 @@ export default function DashboardPage() {
         month: currentMonth,
       } as Submission;
     });
-
-    if (!searchTerm) {
-        return allSubmissions;
+  }, [activeBranches, submissions, currentMonth]);
+  
+  const filteredSubmissions = React.useMemo(() => {
+    let filtered = allSubmissionsForMonth;
+    
+    if (statusFilter !== 'all') {
+      filtered = filtered.filter(sub => sub.status === statusFilter);
     }
 
-    return allSubmissions.filter(sub => 
+    if (searchTerm) {
+      filtered = filtered.filter(sub => 
         sub.branchName.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-
-  }, [activeBranches, submissions, currentMonth, searchTerm]);
+      );
+    }
+    
+    return filtered;
+  }, [allSubmissionsForMonth, searchTerm, statusFilter]);
 
   const isLoading = branchesLoading || submissionsLoading;
   
@@ -219,13 +231,38 @@ export default function DashboardPage() {
     });
   };
 
+  const handleMissingItemClick = (submissionId: string) => {
+    setStatusFilter('all');
+    setSearchTerm('');
+    setTimeout(() => {
+      const row = document.getElementById(`submission-row-${submissionId}`);
+      if (row) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          row.style.transition = 'background-color 0.3s ease-in-out';
+          row.style.backgroundColor = 'hsl(var(--warning-background))';
+          setTimeout(() => {
+              row.style.backgroundColor = '';
+          }, 2000);
+      }
+    }, 100);
+  };
+
+  const handleViewAllMissing = () => {
+    setStatusFilter('미제출');
+    setSearchTerm('');
+    const table = document.getElementById('submissions-table');
+    table?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  
+  const completedCount = onTime + late;
+
   return (
     <>
       <Tabs defaultValue="monthly" className="space-y-4">
         <div className="flex items-center justify-between">
           <TabsList>
             <TabsTrigger value="monthly">월별 현황</TabsTrigger>
-            <TabsTrigger value="annual">연간 현황</TabsTrigger>
+            <TabsTrigger value="annual" disabled>연간 현황</TabsTrigger>
           </TabsList>
            <div className="flex items-center gap-2">
             <Button asChild variant="outline">
@@ -244,7 +281,7 @@ export default function DashboardPage() {
             </Button>
           </div>
         </div>
-        <TabsContent value="monthly" className="space-y-4">
+        <TabsContent value="monthly" className="space-y-6">
           <StatCards 
             total={totalBranches}
             onTime={onTime}
@@ -252,7 +289,23 @@ export default function DashboardPage() {
             partial={partial}
             missing={missing}
           />
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+
+          <div className="grid gap-6 md:grid-cols-3">
+             <DeadlineCountdown month={currentMonth} />
+             <SubmissionDonutChart 
+                completed={completedCount}
+                partial={partial}
+                missing={missing}
+                total={totalBranches}
+             />
+             <MissingSubmissionsList
+                submissions={allSubmissionsForMonth}
+                onItemClick={handleMissingItemClick}
+                onViewAllClick={handleViewAllMissing}
+             />
+          </div>
+
+          <div id="submissions-table" className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-1 items-center gap-2">
                 <Select value={currentMonth} onValueChange={setCurrentMonth}>
                   <SelectTrigger className="w-full md:w-[180px]">
@@ -264,6 +317,17 @@ export default function DashboardPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as any)}>
+                    <SelectTrigger className="w-full md:w-[150px]">
+                        <SelectValue placeholder="상태 필터"/>
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">전체 상태</SelectItem>
+                        <SelectItem value="완료">완료</SelectItem>
+                        <SelectItem value="부분제출">부분제출</SelectItem>
+                        <SelectItem value="미제출">미제출</SelectItem>
+                    </SelectContent>
+                </Select>
                 <div className="relative flex-1 md:grow-0">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input 
@@ -274,15 +338,11 @@ export default function DashboardPage() {
                       onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <Button variant="outline" className="shrink-0">
-                  <Filter className="mr-2 h-4 w-4" />
-                  필터
-                </Button>
             </div>
             <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={handleExportCSV}>
                   <Download className="mr-2 h-4 w-4"/>
-                  전체 다운로드
+                  CSV 다운로드
                 </Button>
             </div>
           </div>

@@ -266,7 +266,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             <TableBody>
               {submissions.map((sub) => (
                 <React.Fragment key={sub.id}>
-                    <TableRow data-state={openRow === sub.id ? 'open' : 'closed'} >
+                    <TableRow id={`submission-row-${sub.id}`} data-state={openRow === sub.id ? 'open' : 'closed'} >
                       <TableCell className="p-0">
                          <Button variant="ghost" size="icon" onClick={() => toggleRow(sub.id)} className="mx-auto">
                             <ChevronRight className={cn("h-4 w-4 transition-transform", openRow === sub.id && "rotate-90")} />
