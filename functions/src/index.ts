@@ -389,11 +389,11 @@ export const startMonthlySubmission = https.onCall(
   async (request) => {
     try {
       if (!request.auth?.uid) {
-        throw new HttpsError('unauthenticated', '로그인 필요');
+        throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
       }
       const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
       if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-        throw new HttpsError('permission-denied', '관리자만 실행 가능');
+        throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
       }
 
       const now   = new Date();
@@ -401,7 +401,7 @@ export const startMonthlySubmission = https.onCall(
 
       const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
       if (!existing.empty) {
-        throw new HttpsError(
+        throw new functions.https.HttpsError(
           'already-exists',
           `${month} 제출이 이미 시작되었습니다.`
         );
@@ -977,12 +977,27 @@ export const sendManualAlimtalk = https.onCall(
         const branch = doc.data();
         if (branch.phone) {
            const personalizedMessage = message.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month ? month.split('-')[1] + '월' : '');
-           const button: AlimtalkButton | undefined = tplCode === 'UG_9095' && submitUrl ? {
-                button: [
-                    { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
-                    { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
-                ]
-            } : undefined;
+           
+           let button: AlimtalkButton | undefined = undefined;
+            if (tplCode === 'UG_9095') {
+                button = {
+                    button: [
+                        { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+                        { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+                    ]
+                };
+            } else if (tplCode === 'UG_9091' || tplCode === 'UG_9092') {
+                 button = {
+                    button: [{
+                        name: '제출 페이지로 이동',
+                        linkType: 'WL',
+                        linkTypeName: '웹링크',
+                        linkMo: submitUrl,
+                        linkPc: submitUrl,
+                    }]
+                };
+            }
+            
             const failMsg = `${personalizedMessage}\n제출: ${submitUrl}`;
 
            receivers.push({ phone: branch.phone, name: branch.name, message: personalizedMessage, button, failMsg });

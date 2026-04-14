@@ -11,14 +11,15 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Loader2 } from "lucide-react"
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 
 import { Submission } from "@/lib/types"
 import { useFirebaseApp } from "@/firebase"
 import { getFunctions, httpsCallable } from "firebase/functions"
 import { useToast } from "@/hooks/use-toast"
+import { MessageSquareText } from "lucide-react"
 
 interface BulkAlimtalkDialogProps {
   submissions: Submission[];
@@ -28,50 +29,61 @@ interface BulkAlimtalkDialogProps {
 
 const templates = {
     reminder: {
+      key: 'reminder',
       tplCode: 'UG_9095',
       subject: '헬스보이짐 제출 독려 안내',
       message: '#{지점명} #{월} 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.',
+      label: "제출 독려"
     },
     deadline: {
+      key: 'deadline',
       tplCode: 'UG_9091',
       subject: '헬스보이짐 마감 알림',
       message: '#{지점명} 담당자님, #{월} 보고서 마감이 임박했습니다.\n미제출 항목을 확인하고 제출해 주세요.',
+      label: "마감 알림"
     },
-    custom: {
-      tplCode: 'UG_9090', // A generic template for custom messages
-      subject: '헬스보이짐 안내',
-      message: '',
+    overdue: {
+        key: 'overdue',
+        tplCode: 'UG_9092',
+        subject: '헬스보이짐 마감 초과 안내',
+        message: '#{지점명} #{월} 보고서가 아직 미제출 상태입니다.',
+        label: "마감 초과 안내"
     }
 };
 
 export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlimtalkDialogProps) {
-  const [selectedTemplate, setSelectedTemplate] = useState('reminder');
-  const [customMessage, setCustomMessage] = useState('');
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState(templates.reminder.key);
   const [isSending, setIsSending] = useState(false);
   
   const app = useFirebaseApp();
   const { toast } = useToast();
 
-  const message = useMemo(() => {
-    if (selectedTemplate === 'custom') {
-      return customMessage;
-    }
-    const templateMsg = templates[selectedTemplate as keyof Omit<typeof templates, 'custom'>].message;
+  const messagePreview = useMemo(() => {
+    const template = Object.values(templates).find(t => t.key === selectedTemplateKey);
+    if (!template) return '';
+    
     const month = submissions[0]?.month?.split('-')[1] + '월';
-    return templateMsg.replace(/#\{월\}/g, month);
-  }, [selectedTemplate, customMessage, submissions]);
+    const branchName = submissions.length > 1 ? 'OO' : submissions[0]?.branchName || 'OO';
+
+    return template.message
+      .replace(/#\{지점명\}/g, branchName)
+      .replace(/#\{월\}/g, month);
+
+  }, [selectedTemplateKey, submissions]);
 
   const handleSend = async () => {
     if (!app) {
         toast({ variant: 'destructive', title: '오류', description: 'Firebase 앱이 초기화되지 않았습니다.' });
         return;
     }
-     if (selectedTemplate === 'custom' && !customMessage.trim()) {
-        toast({ variant: 'destructive', title: '입력 오류', description: '메시지를 입력해주세요.' });
-        return;
-    }
     if (submissions.length === 0) {
         toast({ variant: 'destructive', title: '선택 오류', description: '발송할 지점을 선택해주세요.' });
+        return;
+    }
+
+    const selectedTemplate = Object.values(templates).find(t => t.key === selectedTemplateKey);
+    if (!selectedTemplate) {
+        toast({ variant: 'destructive', title: '템플릿 오류', description: '유효한 템플릿을 선택해주세요.' });
         return;
     }
 
@@ -82,14 +94,13 @@ export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlim
         
         const branchIds = submissions.map(s => s.id);
         const currentMonth = submissions[0]?.month || '';
-        const templateInfo = templates[selectedTemplate as keyof typeof templates];
         
         const result = await sendManualAlimtalk({
             branchIds,
             month: currentMonth,
-            message: message,
-            tplCode: templateInfo.tplCode,
-            subject: templateInfo.subject,
+            message: selectedTemplate.message,
+            tplCode: selectedTemplate.tplCode,
+            subject: selectedTemplate.subject,
         });
 
         toast({
@@ -121,43 +132,33 @@ export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlim
         <DialogHeader>
           <DialogTitle>일괄 알림톡 발송</DialogTitle>
           <DialogDescription>
-            선택된 {submissions.length}개 지점으로 알림톡을 일괄 발송합니다.
+            선택된 {submissions.length}개 지점으로 승인된 템플릿의 알림톡을 발송합니다.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-6 py-4">
             <div>
                 <Label className="font-semibold">템플릿 선택</Label>
-                <RadioGroup value={selectedTemplate} onValueChange={setSelectedTemplate} className="mt-2 grid grid-cols-3 gap-2">
-                    <div>
-                        <RadioGroupItem value="reminder" id="r1" className="peer sr-only" />
-                        <Label htmlFor="r1" className="flex flex-col items-center justify-between rounded-md border-2 border-muted bg-popover p-3 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary [&:has([data-state=checked])]:border-primary">
-                            제출 독려
-                        </Label>
-                    </div>
-                    <div>
-                        <RadioGroupItem value="deadline" id="r2" className="peer sr-only" />
-                        <Label htmlFor="r2" className="flex flex-col items-center justify-between rounded-md border-2 border-muted bg-popover p-3 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary [&:has([data-state=checked])]:border-primary">
-                            마감 알림
-                        </Label>
-                    </div>
-                    <div>
-                        <RadioGroupItem value="custom" id="r3" className="peer sr-only" />
-                        <Label htmlFor="r3" className="flex flex-col items-center justify-between rounded-md border-2 border-muted bg-popover p-3 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary [&:has([data-state=checked])]:border-primary">
-                            직접 입력
-                        </Label>
-                    </div>
+                <RadioGroup value={selectedTemplateKey} onValueChange={setSelectedTemplateKey} className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {Object.values(templates).map(template => (
+                         <div key={template.key}>
+                            <RadioGroupItem value={template.key} id={template.key} className="peer sr-only" />
+                            <Label htmlFor={template.key} className="flex flex-col items-center justify-between rounded-md border-2 border-muted bg-popover p-3 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary [&:has([data-state=checked])]:border-primary">
+                                {template.label}
+                                <span className="text-xs text-muted-foreground">({template.tplCode})</span>
+                            </Label>
+                        </div>
+                    ))}
                 </RadioGroup>
             </div>
-            <div>
-                <Label htmlFor="message" className="font-semibold">메시지 내용</Label>
-                <Textarea
-                    id="message"
-                    value={message}
-                    onChange={(e) => setCustomMessage(e.target.value)}
-                    disabled={selectedTemplate !== 'custom'}
-                    placeholder="직접 입력 시 여기에 메시지를 작성하세요."
-                    className="mt-2 min-h-[120px]"
-                />
+             <div>
+                <Label htmlFor="message" className="font-semibold">메시지 미리보기</Label>
+                 <Alert variant="default" className="mt-2 bg-muted/50">
+                    <MessageSquareText className="h-4 w-4" />
+                    <AlertTitle>발송될 알림톡 내용</AlertTitle>
+                    <AlertDescription className="whitespace-pre-wrap font-mono text-sm">
+                        {messagePreview}
+                    </AlertDescription>
+                </Alert>
                 <p className="text-xs text-muted-foreground mt-2">
                     #{'{지점명}'} 과 #{'{월}'}은(는) 각 지점에 맞게 자동으로 변환되어 발송됩니다.
                 </p>
@@ -167,7 +168,7 @@ export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlim
             <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSending}>취소</Button>
             <Button onClick={handleSend} disabled={isSending}>
                 {isSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                {isSending ? '발송 중...' : '발송하기'}
+                {isSending ? '발송 중...' : `발송하기 (${submissions.length}건)`}
             </Button>
         </DialogFooter>
       </DialogContent>
