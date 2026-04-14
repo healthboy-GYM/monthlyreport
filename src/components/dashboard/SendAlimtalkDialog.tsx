@@ -40,7 +40,6 @@ export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimt
     }
 
     setIsLoading(true);
-    
     try {
         const functions = getFunctions(app);
         const sendManualAlimtalk = httpsCallable(functions, 'sendManualAlimtalk');
@@ -51,7 +50,6 @@ export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimt
         });
 
         toast({ title: "알림톡 발송 성공", description: `${branchName}으로 메시지가 발송되었습니다.` });
-        onOpenChange(false);
     } catch (error: any) {
         console.error("Alimtalk send error: ", error);
         toast({
@@ -61,11 +59,17 @@ export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimt
         });
     } finally {
         setIsLoading(false);
+        onOpenChange(false);
     }
   }
 
+  const handleOpenChange = (isOpen: boolean) => {
+      if (isLoading) return;
+      onOpenChange(isOpen);
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>수동 독려 알림톡 발송</DialogTitle>
@@ -83,7 +87,7 @@ export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimt
             </Alert>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isLoading}>취소</Button>
           <Button onClick={handleSend} disabled={isLoading}>
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isLoading ? '발송 중...' : '발송'}

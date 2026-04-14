@@ -12,17 +12,16 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { PlusCircle } from "lucide-react"
+import { PlusCircle, Loader2 } from "lucide-react"
 import { useState } from "react"
 import { useFirestore } from "@/firebase"
 import { collection, addDoc, serverTimestamp, query, where, getDocs } from "firebase/firestore"
 import { useToast } from "@/hooks/use-toast"
-import { Branch } from "@/lib/types"
 
 export function AddBranchDialog() {
   const [name, setName] = useState('');
   const [open, setOpen] = useState(false);
-
+  const [isLoading, setIsLoading] = useState(false);
   const db = useFirestore();
   const { toast } = useToast();
 
@@ -44,6 +43,7 @@ export function AddBranchDialog() {
         return;
     }
 
+    setIsLoading(true);
     try {
       const branchesRef = collection(db, "branches");
       const q = query(branchesRef, where("name", "==", name.trim()));
@@ -82,11 +82,21 @@ export function AddBranchDialog() {
             title: "추가 실패",
             description: error.message || "지점 추가 중 오류가 발생했습니다."
         })
+    } finally {
+        setIsLoading(false);
     }
+  }
+  
+  const onOpenChange = (isOpen: boolean) => {
+    if (isLoading) return;
+    if (!isOpen) {
+        setName('');
+    }
+    setOpen(isOpen);
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button>
           <PlusCircle className="mr-2 h-4 w-4" />
@@ -109,7 +119,10 @@ export function AddBranchDialog() {
           </div>
         </div>
         <DialogFooter>
-          <Button type="submit" onClick={handleAddBranch}>지점 추가</Button>
+          <Button type="submit" onClick={handleAddBranch} disabled={isLoading}>
+            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isLoading ? '추가 중...' : '지점 추가'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

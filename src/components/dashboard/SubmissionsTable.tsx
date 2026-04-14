@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2 } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -75,6 +75,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
   const [lockTarget, setLockTarget] = useState<Submission | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<Submission | null>(null);
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
   const { toast } = useToast();
   const db = useFirestore();
@@ -101,9 +102,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const handleUnlockSubmission = async () => {
     if (!unlockTarget || !db || !adminUser) return;
 
-    const subDocRef = doc(db, 'submissions', unlockTarget.month!, 'data', unlockTarget.id);
-    
+    setIsSubmittingAction(true);
     try {
+        const subDocRef = doc(db, 'submissions', unlockTarget.month!, 'data', unlockTarget.id);
         await updateDoc(subDocRef, {
             locked: false,
             unlockedAt: serverTimestamp(),
@@ -115,14 +116,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             description: `${unlockTarget.branchName} 지점의 제출을 수정할 수 있도록 잠금 해제했습니다.`
         });
 
-    } catch (error) {
+    } catch (error: any) {
         console.error("Unlock error: ", error);
         toast({
             variant: 'destructive',
             title: '잠금 해제 실패',
-            description: '처리 중 오류가 발생했습니다.'
+            description: error.message || '처리 중 오류가 발생했습니다.'
         })
     } finally {
+        setIsSubmittingAction(false);
         setUnlockTarget(null);
     }
   }
@@ -141,9 +143,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         return;
     }
 
-    const subDocRef = doc(db, 'submissions', month, 'data', lockTarget.id);
-    
+    setIsSubmittingAction(true);
     try {
+        const subDocRef = doc(db, 'submissions', month, 'data', lockTarget.id);
         await updateDoc(subDocRef, {
             locked: true,
             lockedAt: serverTimestamp(),
@@ -154,14 +156,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             description: `${lockTarget.branchName} 지점의 제출을 잠갔습니다.`
         });
 
-    } catch (error) {
+    } catch (error: any) {
         console.error("Lock error: ", error);
         toast({
             variant: 'destructive',
             title: '잠금 실패',
-            description: '처리 중 오류가 발생했습니다.'
+            description: error.message ||'처리 중 오류가 발생했습니다.'
         })
     } finally {
+        setIsSubmittingAction(false);
         setLockTarget(null);
     }
   }
@@ -402,7 +405,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         />
       )}
 
-      <AlertDialog open={!!unlockTarget} onOpenChange={() => setUnlockTarget(null)}>
+      <AlertDialog open={!!unlockTarget} onOpenChange={(o) => !isSubmittingAction && setUnlockTarget(null)}>
         <AlertDialogContent>
             <AlertDialogHeader>
                 <AlertDialogTitle>{unlockTarget?.branchName} 제출을 잠금 해제하시겠습니까?</AlertDialogTitle>
@@ -411,12 +414,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handleUnlockSubmission}>확인 및 잠금 해제</AlertDialogAction>
+                <AlertDialogCancel disabled={isSubmittingAction}>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleUnlockSubmission} disabled={isSubmittingAction}>
+                    {isSubmittingAction && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {isSubmittingAction ? '처리 중...' : '확인 및 잠금 해제'}
+                </AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-       <AlertDialog open={!!lockTarget} onOpenChange={() => setLockTarget(null)}>
+       <AlertDialog open={!!lockTarget} onOpenChange={(o) => !isSubmittingAction && setLockTarget(null)}>
         <AlertDialogContent>
             <AlertDialogHeader>
                 <AlertDialogTitle>{lockTarget?.branchName} 제출을 잠그시겠습니까?</AlertDialogTitle>
@@ -425,8 +431,11 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handleLockSubmission}>확인 및 잠금</AlertDialogAction>
+                <AlertDialogCancel disabled={isSubmittingAction}>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleLockSubmission} disabled={isSubmittingAction}>
+                    {isSubmittingAction && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {isSubmittingAction ? '처리 중...' : '확인 및 잠금'}
+                </AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

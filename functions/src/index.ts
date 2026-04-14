@@ -760,6 +760,8 @@ export const sendDeadlineReminder = onSchedule(
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
     secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async () => {
     const now = new Date();
@@ -853,6 +855,8 @@ export const sendOverdueNotification = onSchedule(
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
     secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async () => {
     const now = new Date();
@@ -938,6 +942,8 @@ export const sendOverdueNotification = onSchedule(
 export const sendManualAlimtalk = https.onCall(
   {
     secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async (request) => {
     // 관리자 권한 확인
