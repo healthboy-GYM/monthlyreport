@@ -1,6 +1,7 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https, HttpsError } from 'firebase-functions/v2/https';
+import { https } from 'firebase-functions/v2';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
@@ -497,23 +498,23 @@ export const analyzeSubmission = https.onCall(
 
     if (!process.env.GEMINI_API_KEY) {
       console.error('GEMINI_API_KEY secret is not set.');
-      throw new https.HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
+      throw new HttpsError('failed-precondition', 'AI 분석 기능이 설정되지 않았습니다. 관리자에게 문의하세요.');
     }
 
     // 1. 권한 확인
     if (!request.auth?.uid) {
-      throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
     }
     const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
     if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-      throw new https.HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+      throw new HttpsError('permission-denied', '관리자만 실행 가능합니다.');
     }
 
     // 2. Firestore에서 파일 URL 조회
     const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
     const submissionDoc = await submissionRef.get();
     if (!submissionDoc.exists) {
-      throw new https.HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
+      throw new HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
     }
     const submissionData = submissionDoc.data()!;
 
@@ -561,7 +562,7 @@ export const analyzeSubmission = https.onCall(
 
     // 4. Gemini API 호출
     if (Object.keys(fileTexts).length === 0) {
-        throw new https.HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
+        throw new HttpsError('invalid-argument', '분석할 수 있는 엑셀 파일이 없습니다.');
     }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
@@ -619,7 +620,7 @@ export const analyzeSubmission = https.onCall(
                 errorMessage = `AI 분석 API 호출 중 오류가 발생했습니다: ${e.message}`;
             }
         }
-        throw new https.HttpsError('internal', errorMessage);
+        throw new HttpsError('internal', errorMessage);
     }
   }
 );
@@ -629,7 +630,7 @@ export const analyzeSubmission = https.onCall(
 
 export const sendSubmitCompleteNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -687,7 +688,7 @@ export const sendSubmitCompleteNotification = onDocumentUpdated(
 
 export const sendUnlockNotification = onDocumentUpdated(
   { document: 'submissions/{month}/data/{branchId}',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'] },
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'] },
   async (event) => {
     const before = event.data?.before.data();
     const after  = event.data?.after.data();
@@ -705,17 +706,14 @@ export const sendUnlockNotification = onDocumentUpdated(
     const [year, mon] = event.params.month.split('-');
     const message = `${branch.name} 보고서 재제출 안내\n${year}년 ${mon}월 보고서 잠금이 해제되었습니다.\n파일 수정 후 다시 제출해 주세요.`;
     
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
-    const button: AlimtalkButton | undefined = submitUrl ? {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
-    } : undefined;
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
+    const failMsg = `${message}\n제출: ${submitUrl}`;
+    const button: AlimtalkButton = {
+        button: [
+            { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+            { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
+    };
 
     try {
         await sendAlimtalk({
@@ -759,7 +757,7 @@ export const sendDeadlineReminder = onSchedule(
   {
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -783,17 +781,14 @@ export const sendDeadlineReminder = onSchedule(
     const [year, mon] = month.split('-');
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton, failMsg?: string }> = [];
 
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const button: AlimtalkButton | undefined = submitUrl ? {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
-    } : undefined;
-    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
+    const button: AlimtalkButton = {
+        button: [
+            { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+            { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
+    };
+    const failMsgAppendix = `\n제출: ${submitUrl}`;
 
 
     for (const doc of snap.docs) {
@@ -855,7 +850,7 @@ export const sendOverdueNotification = onSchedule(
   {
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
-    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
@@ -877,17 +872,14 @@ export const sendOverdueNotification = onSchedule(
 
     const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
 
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const button: AlimtalkButton | undefined = submitUrl ? {
-        button: [{
-            name: '제출 페이지로 이동',
-            linkType: 'WL' as const,
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        }]
-    } : undefined;
-    const failMsgAppendix = submitUrl ? `\n제출: ${submitUrl}` : '';
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
+    const button: AlimtalkButton = {
+        button: [
+            { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+            { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+        ]
+    };
+    const failMsgAppendix = `\n제출: ${submitUrl}`;
 
     for (const doc of snap.docs) {
       const branch = (await db.collection('branches').doc(doc.id).get()).data();
@@ -943,89 +935,109 @@ export const sendOverdueNotification = onSchedule(
 
 export const sendManualAlimtalk = https.onCall(
   {
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY', 'ALIGO_SENDER_PHONE'],
     vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
     vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async (request) => {
-    // 관리자 권한 확인
+    // 1. Auth check
     if (!request.auth?.uid) {
       throw new HttpsError('unauthenticated', '로그인 필요');
     }
-    const adminDoc = await db.collection('admins')
-      .doc(request.auth.uid).get();
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
     if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
       throw new HttpsError('permission-denied', '관리자만 발송 가능');
     }
+    const adminData = adminDoc.data();
+    const sentBy = adminData?.name || adminData?.email || '관리자';
 
-    const { branchId, month } = request.data;
-    if (!month) {
-      throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
+    // 2. Get data
+    const { branchId, branchIds, month, message, tplCode, subject } = request.data;
+    const submitUrl = "https://studio--healthboy-branches.us-central1.hosted.app/submit";
+
+    // 3. Handle Bulk Send
+    if (branchIds && Array.isArray(branchIds) && branchIds.length > 0) {
+      if (!message || !tplCode || !subject) {
+        throw new HttpsError('invalid-argument', '일괄 발송 시 메시지, 템플릿 코드, 제목은 필수입니다.');
+      }
+      
+      const allBranchDocs = await db.collection('branches').where(admin.firestore.FieldPath.documentId(), 'in', branchIds).get();
+
+      const receivers: Array<{ phone: string; name: string; message: string; button?: AlimtalkButton; failMsg?: string; }> = [];
+      allBranchDocs.forEach(doc => {
+        const branch = doc.data();
+        if (branch.phone) {
+           const personalizedMessage = message.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month ? month.split('-')[1] + '월' : '');
+           
+           let button: AlimtalkButton | undefined = undefined;
+            if (tplCode === 'UG_9095' || tplCode === 'UG_9091' || tplCode === 'UG_9092') {
+                button = {
+                    button: [
+                        { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+                        { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+                    ]
+                };
+            }
+            
+            const failMsg = `${personalizedMessage}\n제출: ${submitUrl}`;
+
+           receivers.push({ phone: branch.phone, name: branch.name, message: personalizedMessage, button, failMsg });
+        }
+      });
+
+      if (receivers.length === 0) {
+        return { message: '발송 대상 중 유효한 연락처를 가진 지점이 없습니다.'};
+      }
+
+      try {
+        await sendAlimtalkBulk(receivers, tplCode, subject);
+        const batch = db.batch();
+        receivers.forEach(receiver => {
+          const logRef = db.collection('smsLogs').doc();
+          batch.set(logRef, {
+            type: 'manual', branchName: receiver.name, phone: receiver.phone,
+            month, message: receiver.message, tplCode,
+            sentAt: admin.firestore.FieldValue.serverTimestamp(), success: true, sentBy,
+          });
+        });
+        await batch.commit();
+        return { message: `${receivers.length}개 지점에 알림톡을 성공적으로 발송했습니다.`};
+      } catch (e: any) {
+        throw new HttpsError('internal', `일괄 발송 중 오류 발생: ${e.message}`);
+      }
     }
-
-    // 지점 정보 조회
-    const branchDoc = await db.collection('branches').doc(branchId).get();
-    const branch = branchDoc.data();
-    if (!branch?.phone) {
-      throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
-    }
-
-    const [, mon] = month.split('-');
-    const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
     
-    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
-    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
-    
-    const button: AlimtalkButton = {
-        button: [
-            {
-                name: '채널추가',
-                linkType: 'AC',
-                linkTypeName: '채널 추가',
-            },
-        ]
-    };
+    // 4. Handle Single Send
+    if (branchId) {
+        if (!month) throw new HttpsError('invalid-argument', '월 정보가 필요합니다.');
+        const branchDoc = await db.collection('branches').doc(branchId).get();
+        const branch = branchDoc.data();
+        if (!branch?.phone) throw new HttpsError('not-found', '연락처가 등록되지 않은 지점입니다');
 
-    if (submitUrl) {
-        button.button.push({
-            name: '제출하기',
-            linkType: 'WL',
-            linkTypeName: '웹링크',
-            linkMo: submitUrl,
-            linkPc: submitUrl,
-        });
+        const singleMessage = `#{지점명} #{월} 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month.split('-')[1] + '월');
+        const failMsg = `${singleMessage}\n제출: ${submitUrl}`;
+        
+        const button: AlimtalkButton = {
+            button: [
+                { name: '채널추가', linkType: 'AC', linkTypeName: '채널 추가' },
+                { name: '제출하기', linkType: 'WL', linkTypeName: '웹링크', linkMo: submitUrl, linkPc: submitUrl }
+            ]
+        };
+
+        try {
+            await sendAlimtalk({ receiver: branch.phone, tplCode: 'UG_9095', subject: '헬스보이짐 안내', message: singleMessage, button, failMsg });
+            await db.collection('smsLogs').add({
+              type: 'manual', branchId, branchName: branch.name, phone: branch.phone, month,
+              message: singleMessage, tplCode: 'UG_9095', sentAt: admin.firestore.FieldValue.serverTimestamp(),
+              success: true, sentBy
+            });
+            return { success: true };
+        } catch (e: any) {
+            throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
+        }
     }
 
-    try {
-        await sendAlimtalk({
-            receiver: branch.phone,
-            tplCode: 'UG_9095',
-            subject: '헬스보이짐 안내',
-            message,
-            button,
-            failMsg,
-        });
-
-        // 발송 이력 저장
-        const adminData = adminDoc.data();
-        await db.collection('smsLogs').add({
-          type      : 'manual',
-          branchId,
-          branchName: branch.name,
-          phone     : branch.phone,
-          month,
-          message,
-          tplCode   : 'UG_9095',
-          sentAt    : admin.firestore.FieldValue.serverTimestamp(),
-          success   : true,
-          sentBy    : adminData?.name || adminData?.email || '관리자',
-        });
-
-        return { success: true };
-    } catch (e: any) {
-        console.error(`[Alimtalk] Manual send to ${branch.name} failed`, e);
-        throw new HttpsError('internal', `알림톡 발송 실패: ${e.message}`);
-    }
+    throw new HttpsError('invalid-argument', 'branchId 또는 branchIds 파라미터가 필요합니다.');
   }
 );
 
@@ -1098,6 +1110,184 @@ export const getOutboundIp = https.onCall(
     } catch (error: any) {
       console.error("Error fetching outbound IP:", error);
       throw new HttpsError('internal', error.message || 'IP 조회 중 알 수 없는 오류가 발생했습니다.');
+    }
+  }
+);
+
+export const getAligoRemain = https.onCall(
+  { 
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC' as const,
+  },
+  async (request) => {
+    // Only allow admins to call this
+    if (!request.auth?.uid) {
+        throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+        throw new HttpsError('permission-denied', '관리자만 실행 가능합니다.');
+    }
+    
+    const formData = new URLSearchParams();
+    formData.append('apikey',  process.env.ALIGO_API_KEY!);
+    formData.append('userid',  process.env.ALIGO_USER_ID!);
+
+    try {
+        const res = await fetch('https://kakaoapi.aligo.in/akv10/heartinfo/', {
+          method: 'POST', body: formData
+        });
+        const result = await res.json();
+        if (result.code !== 0) {
+            throw new Error(result.message || '알리고 잔여량 조회에 실패했습니다.');
+        }
+        return result;
+    } catch (error: any) {
+        console.error("Error fetching aligo remain points:", error);
+        throw new HttpsError('internal', error.message || '잔여량 조회 중 오류가 발생했습니다.');
+    }
+  }
+);
+
+const KAKAO_API_BASE = 'https://kakaoapi.aligo.in';
+
+const checkMasterAdmin = async (uid: string | undefined) => {
+    if (!uid) {
+        throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(uid).get();
+    if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+        throw new https.HttpsError('permission-denied', '마스터 관리자만 이 기능을 사용할 수 있습니다.');
+    }
+};
+
+export const getAlimtalkTemplates = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    
+    try {
+        const res = await fetch(`${KAKAO_API_BASE}/akv10/template/list/`, { method: 'POST', body: formData });
+        const result = await res.json();
+        if (result.code !== 0) throw new Error(result.message);
+        return result;
+    } catch (e: any) {
+        console.error("Error fetching Alimtalk templates:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 목록 조회에 실패했습니다.');
+    }
+  }
+);
+
+export const addAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const { tpl_name, tpl_content, buttons } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_name', tpl_name);
+    formData.append('tpl_content', tpl_content);
+    if (buttons) {
+        formData.append('buttons', JSON.stringify(buttons));
+    }
+
+    try {
+        // 1. Add template
+        const addRes = await fetch(`${KAKAO_API_BASE}/akv10/template/add/`, { method: 'POST', body: formData });
+        const addResult = await addRes.json();
+        if (addResult.code !== 0) throw new Error(`템플릿 추가 실패: ${addResult.message}`);
+        
+        const tpl_code = addResult.data.templtCode;
+
+        // 2. Request inspection
+        const requestFormData = new URLSearchParams();
+        requestFormData.append('apikey', process.env.ALIGO_API_KEY!);
+        requestFormData.append('userid', process.env.ALIGO_USER_ID!);
+        requestFormData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+        requestFormData.append('tpl_code', tpl_code);
+        
+        const reqRes = await fetch(`${KAKAO_API_BASE}/akv10/template/request/`, { method: 'POST', body: requestFormData });
+        const reqResult = await reqRes.json();
+        if (reqResult.code !== 0) throw new Error(`검수 요청 실패: ${reqResult.message}`);
+
+        return { success: true, tpl_code, message: "템플릿 추가 및 검수 요청이 완료되었습니다."};
+    } catch (e: any) {
+        console.error("Error adding Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 추가에 실패했습니다.');
+    }
+  }
+);
+
+export const modifyAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+     await checkMasterAdmin(request.auth?.uid);
+    const { tpl_code, tpl_name, tpl_content, buttons } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_code', tpl_code);
+    formData.append('tpl_name', tpl_name);
+    formData.append('tpl_content', tpl_content);
+    if (buttons) {
+        formData.append('buttons', JSON.stringify(buttons));
+    }
+    
+    try {
+        // 1. Modify template
+        const modRes = await fetch(`${KAKAO_API_BASE}/akv10/template/modify/`, { method: 'POST', body: formData });
+        const modResult = await modRes.json();
+        if (modResult.code !== 0) throw new Error(`템플릿 수정 실패: ${modResult.message}`);
+        
+        // 2. Request inspection
+        const requestFormData = new URLSearchParams();
+        requestFormData.append('apikey', process.env.ALIGO_API_KEY!);
+        requestFormData.append('userid', process.env.ALIGO_USER_ID!);
+        requestFormData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+        requestFormData.append('tpl_code', tpl_code);
+
+        const reqRes = await fetch(`${KAKAO_API_BASE}/akv10/template/request/`, { method: 'POST', body: requestFormData });
+        const reqResult = await reqRes.json();
+        if (reqResult.code !== 0) throw new Error(`검수 요청 실패: ${reqResult.message}`);
+        
+        return { success: true, message: "템플릿 수정 및 검수 요청이 완료되었습니다." };
+    } catch (e: any) {
+        console.error("Error modifying Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 수정에 실패했습니다.');
+    }
+  }
+);
+
+export const deleteAlimtalkTemplate = https.onCall(
+  { secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_KEY'] },
+  async (request) => {
+    await checkMasterAdmin(request.auth?.uid);
+    const { tpl_code } = request.data;
+
+    const formData = new URLSearchParams();
+    formData.append('apikey', process.env.ALIGO_API_KEY!);
+    formData.append('userid', process.env.ALIGO_USER_ID!);
+    formData.append('senderkey', process.env.ALIGO_SENDER_KEY!);
+    formData.append('tpl_code', tpl_code);
+
+    try {
+        const res = await fetch(`${KAKAO_API_BASE}/akv10/template/del/`, { method: 'POST', body: formData });
+        const result = await res.json();
+        if (result.code !== 0) throw new Error(result.message);
+        return { success: true, message: "템플릿이 삭제되었습니다." };
+    } catch (e: any) {
+        console.error("Error deleting Alimtalk template:", e);
+        throw new https.HttpsError('internal', e.message || '템플릿 삭제에 실패했습니다.');
     }
   }
 );
