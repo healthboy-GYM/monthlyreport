@@ -1,6 +1,6 @@
 
 import * as functions from 'firebase-functions/v2';
-import { https, HttpsError } from 'firebase-functions/v2';
+import { https, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as admin from 'firebase-admin';
@@ -711,6 +711,7 @@ export const sendUnlockNotification = onDocumentUpdated(
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
@@ -759,6 +760,8 @@ export const sendDeadlineReminder = onSchedule(
     schedule: '0 9 14,16,17 * *',  // KST 09:00 on 14th, 16th, 17th of every month
     timeZone: 'Asia/Seoul',
     secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async () => {
     const now = new Date();
@@ -785,6 +788,7 @@ export const sendDeadlineReminder = onSchedule(
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
@@ -852,6 +856,8 @@ export const sendOverdueNotification = onSchedule(
     schedule: '0 9 18 * *',  // KST 09:00 on 18th of every month
     timeZone: 'Asia/Seoul',
     secrets: ['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async () => {
     const now = new Date();
@@ -876,6 +882,7 @@ export const sendOverdueNotification = onSchedule(
         button: [{
             name: '제출 페이지로 이동',
             linkType: 'WL' as const,
+            linkTypeName: '웹링크',
             linkMo: submitUrl,
             linkPc: submitUrl,
         }]
@@ -936,7 +943,9 @@ export const sendOverdueNotification = onSchedule(
 
 export const sendManualAlimtalk = https.onCall(
   {
-    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY'],
+    secrets: ['ALIGO_API_KEY', 'ALIGO_USER_ID', 'ALIGO_SENDER_PHONE', 'ALIGO_SENDER_KEY', 'NEXT_PUBLIC_SUBMIT_URL'],
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC',
   },
   async (request) => {
     // 관리자 권한 확인
@@ -963,6 +972,29 @@ export const sendManualAlimtalk = https.onCall(
 
     const [, mon] = month.split('-');
     const message = `${branch.name} ${mon}월 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.`;
+    
+    const submitUrl = process.env.NEXT_PUBLIC_SUBMIT_URL;
+    const failMsg = submitUrl ? `${message}\n제출: ${submitUrl}` : message;
+    
+    const button: AlimtalkButton = {
+        button: [
+            {
+                name: '채널추가',
+                linkType: 'AC',
+                linkTypeName: '채널 추가',
+            },
+        ]
+    };
+
+    if (submitUrl) {
+        button.button.push({
+            name: '제출하기',
+            linkType: 'WL',
+            linkTypeName: '웹링크',
+            linkMo: submitUrl,
+            linkPc: submitUrl,
+        });
+    }
 
     try {
         await sendAlimtalk({
@@ -970,7 +1002,8 @@ export const sendManualAlimtalk = https.onCall(
             tplCode: 'UG_9095',
             subject: '헬스보이짐 안내',
             message,
-            failMsg: message,
+            button,
+            failMsg,
         });
 
         // 발송 이력 저장
@@ -998,7 +1031,7 @@ export const sendManualAlimtalk = https.onCall(
 
 
 export const createAdminAccount = https.onCall(
-  { secrets: [] },
+  {},
   async (request) => {
     const callerUid = request.auth?.uid;
     if (!callerUid) {
@@ -1034,9 +1067,6 @@ export const createAdminAccount = https.onCall(
       return { success: true, uid: userRecord.uid };
 
     } catch (error: any) {
-      if (error.code === 'auth/email-already-exists') {
-        throw new HttpsError('already-exists', '이미 사용 중인 이메일입니다.');
-      }
       console.error("Error creating admin account:", error);
       throw new HttpsError('internal', error.message || '계정 생성 중 서버에서 알 수 없는 오류가 발생했습니다.');
     }
@@ -1044,7 +1074,10 @@ export const createAdminAccount = https.onCall(
 );
 
 export const getOutboundIp = https.onCall(
-  { secrets: [] },
+  {
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC' as const,
+  },
   async (request) => {
     // Only allow master admins to call this
     if (!request.auth?.uid) {

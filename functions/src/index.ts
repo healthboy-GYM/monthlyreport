@@ -1070,7 +1070,10 @@ export const createAdminAccount = https.onCall(
 );
 
 export const getOutboundIp = https.onCall(
-  {},
+  {
+    vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+    vpcConnectorEgressSettings: 'ALL_TRAFFIC' as const,
+  },
   async (request) => {
     // Only allow master admins to call this
     if (!request.auth?.uid) {
