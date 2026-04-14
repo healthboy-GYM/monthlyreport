@@ -35,8 +35,8 @@ service cloud.firestore {
 
     // Admin info:
     match /admins/{uid} {
-      // Read: Any admin can read the list of other admins to display in settings.
-      allow read: if isAdmin();
+      // Read: Any admin can read other admins, and any user can read their own document.
+      allow read: if isAdmin() || request.auth.uid == uid;
       
       // Create: Allow if caller is master, OR if it's the designated bootstrap master creating their own doc.
       allow create: if isMaster() || (request.auth.uid == uid && request.auth.token.email == 'healthboy00@gmail.com');
