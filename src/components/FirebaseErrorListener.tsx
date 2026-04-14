@@ -12,13 +12,6 @@ export function FirebaseErrorListener() {
     const handlePermissionError = (error: FirestorePermissionError) => {
       console.error('Firestore Permission Error:', error.message);
       
-      // In a development environment, you might throw the error to see the overlay
-      if (process.env.NODE_ENV === 'development') {
-        // This makes the Next.js error overlay appear
-        throw error;
-      }
-
-      // In production, show a user-friendly toast
       toast({
         variant: 'destructive',
         title: '권한 오류',
