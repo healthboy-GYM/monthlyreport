@@ -146,7 +146,7 @@ export default function DashboardPage() {
     setShowStartMonthDialog(false);
 
     try {
-      const functions = getFunctions(app, 'us-central1');
+      const functions = getFunctions(app);
       const startMonthlySubmissionFn = httpsCallable(functions, 'startMonthlySubmission');
       const result = await startMonthlySubmissionFn();
       
