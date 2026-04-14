@@ -395,94 +395,99 @@ export const startMonthlySubmission = functions.https.onCall(
     ]
   },
   async (request) => {
-    if (!request.auth?.uid) {
-      throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
-    }
-    const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
-    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
-      throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
-    }
+    try {
+      if (!request.auth?.uid) {
+        throw new functions.https.HttpsError('unauthenticated', '로그인 필요');
+      }
+      const adminDoc = await db.collection('admins').doc(request.auth.uid).get();
+      if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+        throw new functions.https.HttpsError('permission-denied', '관리자만 실행 가능');
+      }
 
-    const now   = new Date();
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const now   = new Date();
+      const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
-    if (!existing.empty) {
-      throw new functions.https.HttpsError(
-        'already-exists',
-        `${month} 제출이 이미 시작되었습니다.`
-      );
-    }
+      const existing = await db.collection('submissions').doc(month).collection('data').limit(1).get();
+      if (!existing.empty) {
+        throw new functions.https.HttpsError(
+          'already-exists',
+          `${month} 제출이 이미 시작되었습니다.`
+        );
+      }
 
-    const branchSnap = await db
-      .collection('branches')
-      .where('active', '==', true)
-      .get();
+      const branchSnap = await db
+        .collection('branches')
+        .where('active', '==', true)
+        .get();
 
-    const initialFiles: Partial<SubmissionFiles> = {};
-    fileTypes.forEach((type: FileType) => {
-        initialFiles[type] = {
-            files: [],
-            isComplete: false,
-            requirement: fileRequirements[type],
-        };
-    });
-
-    const batch = db.batch();
-
-    branchSnap.docs.forEach(branchDoc => {
-      const ref = db
-        .collection('submissions')
-        .doc(month)
-        .collection('data')
-        .doc(branchDoc.id);
-
-      batch.set(ref, {
-        branchName    : branchDoc.data().name,
-        status        : '미제출',
-        deadlineStatus: '미제출',
-        daysOverdue   : 0,
-        files         : initialFiles,
-        createdAt     : admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
-        submittedAt: null,
-        lastUploadAt: null,
-        submitterName: null,
-        locked: false,
-        lockedAt: null,
-        unlockedAt: null,
-        unlockedBy: null,
+      const initialFiles: Partial<SubmissionFiles> = {};
+      fileTypes.forEach((type: FileType) => {
+          initialFiles[type] = {
+              files: [],
+              isComplete: false,
+              requirement: fileRequirements[type],
+          };
       });
-    });
 
-    await batch.commit();
+      const batch = db.batch();
 
-    const [year, mon] = month.split('-').map(Number);
-    const deadline = admin.firestore.Timestamp.fromDate(
-      new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
-    );
+      branchSnap.docs.forEach(branchDoc => {
+        const ref = db
+          .collection('submissions')
+          .doc(month)
+          .collection('data')
+          .doc(branchDoc.id);
 
-    await db.collection('monthlyStats').doc(month).set({
-      month,
-      deadline,
-      total    : branchSnap.docs.length,
-      completed: 0, partial: 0,
-      missing  : branchSnap.docs.length,
-      onTime   : 0, late: 0,
-      completionRate: 0, onTimeRate: 0, avgSubmitDay: 0,
-      lateSubmissions: [], missingBranches: [],
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+        batch.set(ref, {
+          branchName    : branchDoc.data().name,
+          status        : '미제출',
+          deadlineStatus: '미제출',
+          daysOverdue   : 0,
+          files         : initialFiles,
+          createdAt     : admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt     : admin.firestore.FieldValue.serverTimestamp(),
+          submittedAt: null,
+          lastUploadAt: null,
+          submitterName: null,
+          locked: false,
+          lockedAt: null,
+          unlockedAt: null,
+          unlockedBy: null,
+        });
+      });
 
-    console.log(`${month} 제출 시작 완료: ${branchSnap.docs.length}개 지점`);
+      await batch.commit();
 
-    return {
-      success : true,
-      month   : month,
-      count   : branchSnap.docs.length,
-      deadline: deadline.toDate().toISOString(),
-      message : `${month} 제출 시작 완료 (${branchSnap.docs.length}개 지점)`,
-    };
+      const [year, mon] = month.split('-').map(Number);
+      const deadline = admin.firestore.Timestamp.fromDate(
+        new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
+      );
+
+      await db.collection('monthlyStats').doc(month).set({
+        month,
+        deadline,
+        total    : branchSnap.docs.length,
+        completed: 0, partial: 0,
+        missing  : branchSnap.docs.length,
+        onTime   : 0, late: 0,
+        completionRate: 0, onTimeRate: 0, avgSubmitDay: 0,
+        lateSubmissions: [], missingBranches: [],
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      console.log(`${month} 제출 시작 완료: ${branchSnap.docs.length}개 지점`);
+
+      return {
+        success : true,
+        month   : month,
+        count   : branchSnap.docs.length,
+        deadline: deadline.toDate().toISOString(),
+        message : `${month} 제출 시작 완료 (${branchSnap.docs.length}개 지점)`,
+      };
+    } catch (error: any) {
+        console.error("Error starting monthly submission:", error);
+        throw new HttpsError('internal', error.message || '월별 제출 시작 중 오류가 발생했습니다.');
+    }
   }
 );
 
@@ -1015,7 +1020,9 @@ export const createAdminAccount = https.onCall(
         throw new HttpsError('already-exists', '이미 사용 중인 이메일입니다.');
       }
       console.error("Error creating admin account:", error);
-      throw new HttpsError('internal', '계정 생성 중 오류가 발생했습니다.');
+      throw new HttpsError('internal', error.message || '계정 생성 중 서버에서 알 수 없는 오류가 발생했습니다.');
     }
   }
 );
+
+    
