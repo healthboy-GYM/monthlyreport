@@ -25,7 +25,7 @@ export function IpChecker() {
         setIpAddress('');
 
         try {
-            const functions = getFunctions(app);
+            const functions = getFunctions(app, 'us-central1');
             const getOutboundIpFn = httpsCallable(functions, 'getOutboundIp');
             const result = await getOutboundIpFn();
             const ip = (result.data as any).ip;

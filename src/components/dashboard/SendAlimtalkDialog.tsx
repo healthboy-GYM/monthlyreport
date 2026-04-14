@@ -41,7 +41,7 @@ export function SendAlimtalkDialog({ submission, open, onOpenChange }: SendAlimt
 
     setIsLoading(true);
     try {
-        const functions = getFunctions(app);
+        const functions = getFunctions(app, 'us-central1');
         const sendManualAlimtalk = httpsCallable(functions, 'sendManualAlimtalk');
         
         await sendManualAlimtalk({ 

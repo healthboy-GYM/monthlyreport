@@ -89,7 +89,7 @@ export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlim
 
     setIsSending(true);
     try {
-        const functions = getFunctions(app);
+        const functions = getFunctions(app, 'us-central1');
         const sendManualAlimtalk = httpsCallable(functions, 'sendManualAlimtalk');
         
         const branchIds = submissions.map(s => s.id);

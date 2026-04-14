@@ -92,7 +92,7 @@ export function SmsStats() {
         }
         setIsFetchingPoints(true);
         try {
-            const functions = getFunctions(app);
+            const functions = getFunctions(app, 'us-central1');
             const getAligoRemain = httpsCallable(functions, 'getAligoRemain');
             const result = await getAligoRemain();
             const data = result.data as { Point: number, AlimTalk: number };

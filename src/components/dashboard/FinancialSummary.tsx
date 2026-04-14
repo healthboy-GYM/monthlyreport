@@ -30,7 +30,7 @@ export function FinancialSummary({ submission }: FinancialSummaryProps) {
     setError('');
     
     try {
-      const functions = getFunctions(app);
+      const functions = getFunctions(app, 'us-central1');
       const analyzeSubmission = httpsCallable(functions, 'analyzeSubmission');
 
       await analyzeSubmission({ 

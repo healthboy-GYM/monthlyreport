@@ -174,7 +174,7 @@ export default function DashboardPage() {
     setShowStartMonthDialog(false);
 
     try {
-      const functions = getFunctions(app);
+      const functions = getFunctions(app, 'us-central1');
       const startMonthlySubmissionFn = httpsCallable(functions, 'startMonthlySubmission');
       const result = await startMonthlySubmissionFn();
       
@@ -329,7 +329,7 @@ export default function DashboardPage() {
                 기한내 완료 <Badge variant={activeFilter === 'onTime' ? 'default' : 'secondary'} className="ml-2">{onTime}</Badge>
             </Button>
             <Button size="sm" variant={activeFilter === 'late' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('late')} className="shrink-0">
-                지각 <Badge variant={activeFilter === 'late' ? 'default' : 'secondary'} className="ml-2">{late}</Badge>
+                지각 제출 <Badge variant={activeFilter === 'late' ? 'default' : 'secondary'} className="ml-2">{late}</Badge>
             </Button>
             <Button size="sm" variant={activeFilter === 'partial' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('partial')} className="shrink-0">
                 부분제출 <Badge variant={activeFilter === 'partial' ? 'default' : 'secondary'} className="ml-2">{partial}</Badge>

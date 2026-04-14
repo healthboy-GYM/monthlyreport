@@ -26,7 +26,7 @@ export function AlimtalkTemplateManager() {
         setIsLoading(true);
         setError(null);
         try {
-            const functions = getFunctions(app);
+            const functions = getFunctions(app, 'us-central1');
             const getTemplatesFn = httpsCallable(functions, 'getAlimtalkTemplates');
             const result = await getTemplatesFn();
             const data = result.data as any;

@@ -77,7 +77,7 @@ export function AlimtalkTemplateDialog({ open, onOpenChange, onSuccess, template
 
         setIsLoading(true);
         try {
-            const functions = getFunctions(app);
+            const functions = getFunctions(app, 'us-central1');
             const fnName = isEditMode ? 'modifyAlimtalkTemplate' : 'addAlimtalkTemplate';
             const templateFn = httpsCallable(functions, fnName);
             

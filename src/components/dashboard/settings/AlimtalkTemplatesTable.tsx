@@ -48,7 +48,7 @@ export function AlimtalkTemplatesTable({ templates, onRefresh, onEdit }: Alimtal
         
         setIsDeleting(true);
         try {
-            const functions = getFunctions(app);
+            const functions = getFunctions(app, 'us-central1');
             const deleteTemplateFn = httpsCallable(functions, 'deleteAlimtalkTemplate');
             await deleteTemplateFn({ tpl_code: deletingTemplate.tpl_code });
             toast({ title: '템플릿 삭제 성공' });
