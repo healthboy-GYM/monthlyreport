@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { User } from 'firebase/auth';
 import { useAuth, useFirestore } from '@/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { Admin } from '@/lib/types';
 
 interface UseUserResult {
@@ -26,6 +26,7 @@ export const useUser = (): UseUserResult => {
 
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
       if (user) {
+        setLoading(true);
         try {
           const adminDocRef = doc(db, 'admins', user.uid);
           const adminDocSnap = await getDoc(adminDocRef);
@@ -42,8 +43,41 @@ export const useUser = (): UseUserResult => {
               setUser(user);
             }
           } else {
-            setAdmin(null);
-            setUser(user); 
+            // Bootstrap master admin if they log in and don't have a doc
+            if (user.email === 'healthboy00@gmail.com') {
+              try {
+                const newAdminData = {
+                    name: user.displayName || 'Master Admin',
+                    email: user.email!,
+                    isAdmin: true,
+                    role: 'master' as const,
+                    active: true,
+                    createdBy: user.uid, // Self-created
+                    createdAt: serverTimestamp(),
+                };
+                await setDoc(adminDocRef, newAdminData);
+
+                const adminForState: Admin = {
+                  id: user.uid,
+                  name: newAdminData.name,
+                  email: newAdminData.email,
+                  isAdmin: newAdminData.isAdmin,
+                  role: newAdminData.role,
+                  active: newAdminData.active,
+                  createdBy: newAdminData.createdBy,
+                  createdAt: new Date().toISOString()
+                };
+                setAdmin(adminForState);
+                setUser(user);
+              } catch (e) {
+                console.error("Failed to bootstrap master admin:", e);
+                setAdmin(null);
+                setUser(user);
+              }
+            } else {
+              setAdmin(null);
+              setUser(user); 
+            }
           }
         } catch (error) {
           console.error("Error checking admin status:", error);

@@ -51,7 +51,7 @@ export default function SettingsPage() {
                 마스터 계정만 관리자 계정을 추가하거나 비활성화할 수 있습니다.
               </CardDescription>
             </div>
-            <AddAdminDialog creatorId={admin.id} />
+            <AddAdminDialog />
           </CardHeader>
           <CardContent>
             {adminsLoading ? <p>관리자 목록을 불러오는 중입니다...</p> : <AdminsTable admins={admins || []} currentAdminId={admin.id} />}

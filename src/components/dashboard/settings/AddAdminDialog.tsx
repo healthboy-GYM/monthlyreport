@@ -12,11 +12,7 @@ import { getFunctions, httpsCallable } from "firebase/functions"
 import { sendPasswordResetEmail } from "firebase/auth"
 import { useToast } from "@/hooks/use-toast"
 
-interface AddAdminDialogProps {
-    creatorId: string;
-}
-
-export function AddAdminDialog({ creatorId }: AddAdminDialogProps) {
+export function AddAdminDialog() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'admin' | 'master'>('admin');
@@ -42,7 +38,7 @@ export function AddAdminDialog({ creatorId }: AddAdminDialogProps) {
         const functions = getFunctions(app, 'us-central1');
         const createAdminAccount = httpsCallable(functions, 'createAdminAccount');
         
-        await createAdminAccount({ name, email, role, creatorId });
+        await createAdminAccount({ name, email, role });
 
         await sendPasswordResetEmail(auth, email);
         

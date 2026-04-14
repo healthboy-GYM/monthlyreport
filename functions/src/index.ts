@@ -987,7 +987,7 @@ export const createAdminAccount = https.onCall(
       throw new HttpsError('permission-denied', '마스터 관리자만 계정을 생성할 수 있습니다.');
     }
 
-    const { email, name, role, creatorId } = request.data;
+    const { email, name, role } = request.data;
     if (!email || !name || !role) {
       throw new HttpsError('invalid-argument', '이름, 이메일, 역할은 필수 항목입니다.');
     }
@@ -1004,7 +1004,7 @@ export const createAdminAccount = https.onCall(
         isAdmin: true,
         role, // 'admin' or 'master'
         active: true,
-        createdBy: creatorId,
+        createdBy: callerUid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
