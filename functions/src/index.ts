@@ -14,7 +14,7 @@ import { sendAlimtalk, sendAlimtalkBulk, AlimtalkButton } from './aligo';
 // 타입 직접 정의
 type FileType = string;
 type UploadedFile = { filename: string; storageUrl: string; driveFileId?: string; driveUrl?: string; uploadedAt: any; };
-type FileCategory = { files: UploadedFile[]; count: number; required: number; uploaded: boolean; isComplete: boolean; requirement?: any; };
+type FileCategory = { files: UploadedFile[]; isComplete: boolean; requirement: any; };
 type SubmissionFiles = Record<FileType, FileCategory>;
 const fileTypes: readonly string[] = ['사업자·예비비 계좌 거래내역','급여대장','업무일지','지출내역서','환불 리스트','미수금 관리 내역','정산표'];
 
@@ -444,9 +444,6 @@ export const startMonthlySubmission = https.onCall(
       fileTypes.forEach((type: FileType) => {
           initialFiles[type] = {
               files: [],
-              count: 0,
-              required: fileRequirements[type].value,
-              uploaded: false,
               isComplete: false,
               requirement: fileRequirements[type],
           };
@@ -1347,11 +1344,11 @@ export const resetSubmission = https.onCall({
   if (!callerUid) {
     throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
   }
-  const adminDoc = await db.collection('admins').doc(callerUid).get();
-  if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+  const adminDocCaller = await db.collection('admins').doc(callerUid).get();
+  if (!adminDocCaller.exists || adminDocCaller.data()?.role !== 'master') {
     throw new HttpsError('permission-denied', '마스터 관리자만 실행할 수 있습니다.');
   }
-  const adminName = adminDoc.data()?.name || adminDoc.data()?.email;
+  const adminName = adminDocCaller.data()?.name || adminDocCaller.data()?.email;
 
   // 2. Get data
   const { month, branchId, deleteFromDrive } = request.data;
@@ -1366,40 +1363,11 @@ export const resetSubmission = https.onCall({
   }
   const branchName = submissionSnap.data()!.branchName;
 
-  // 3. Firestore Reset
-  const initialFiles: Partial<SubmissionFiles> = {};
-  fileTypes.forEach((type: FileType) => {
-    initialFiles[type] = {
-      files: [],
-      count: 0,
-      required: fileRequirements[type].value,
-      uploaded: false,
-      isComplete: false,
-      requirement: fileRequirements[type],
-    };
-  });
-
-  await submissionRef.update({
-    status: '미제출',
-    deadlineStatus: '미제출',
-    locked: false,
-    lockedAt: null,
-    unlockedAt: null,
-    unlockedBy: null,
-    submittedAt: null,
-    lastUploadAt: null,
-    daysOverdue: 0,
-    aiSummary: null,
-    aiAnalyzedAt: null,
-    files: initialFiles,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-
-  // 4. Storage Deletion
+  // 3. Storage Deletion
   const prefix = `submissions/${month}/${branchId}/`;
   await storage.bucket().deleteFiles({ prefix });
 
-  // 5. Drive Deletion (Optional)
+  // 4. Drive Deletion (Optional)
   if (deleteFromDrive) {
     try {
       const drive = await getDriveClient();
@@ -1440,6 +1408,32 @@ export const resetSubmission = https.onCall({
     }
   }
   
+  // 5. Firestore Reset
+  const initialFiles: Partial<SubmissionFiles> = {};
+  fileTypes.forEach((type: FileType) => {
+    initialFiles[type] = {
+      files: [],
+      isComplete: false,
+      requirement: fileRequirements[type],
+    };
+  });
+
+  await submissionRef.update({
+    status: '미제출',
+    deadlineStatus: '미제출',
+    locked: false,
+    lockedAt: null,
+    unlockedAt: null,
+    unlockedBy: null,
+    submittedAt: null,
+    lastUploadAt: null,
+    daysOverdue: 0,
+    aiSummary: null,
+    aiAnalyzedAt: null,
+    files: initialFiles,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+
   // 6. Logging
   await db.collection('remindLogs').add({
       type: '초기화',
@@ -1525,4 +1519,3 @@ export const deleteSubmissionFile = https.onCall({
 
     return { success: true };
 });
-
