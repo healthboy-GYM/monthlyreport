@@ -58,7 +58,14 @@ export default function SubmitPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingFilename, setDeletingFilename] = useState<string | null>(null);
   
-  const month = useMemo(() => getMonthsForSelector()[0].value, []);
+  const [month, setMonth] = useState('');
+
+  useEffect(() => {
+    const months = getMonthsForSelector();
+    if (months.length > 0) {
+      setMonth(months[0].value);
+    }
+  }, []);
   
   const branchesQuery = useMemo(() => {
     if (!db) return null;
@@ -67,7 +74,7 @@ export default function SubmitPage() {
   const { data: branches, loading: branchesLoading } = useCollection<Branch>(branchesQuery);
 
   const subDocRef = useMemo(() => {
-    if (!db || !selectedBranch) return null;
+    if (!db || !selectedBranch || !month) return null;
     return doc(db, 'submissions', month, 'data', selectedBranch.id);
   }, [db, selectedBranch, month]);
   const { data: submissionData, loading: submissionLoading } = useDoc<Submission>(subDocRef);
@@ -267,6 +274,14 @@ export default function SubmitPage() {
           </Card>
       </div>
     )
+  }
+
+  if (!month) {
+    return (
+        <div className="flex items-center justify-center h-[60vh]">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+    );
   }
 
   const isLocked = submissionData?.locked === true;

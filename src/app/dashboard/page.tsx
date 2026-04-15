@@ -42,13 +42,21 @@ import { Badge } from '@/components/ui/badge';
 export default function DashboardPage() {
   const db = useFirestore();
   const app = useFirebaseApp();
-  const months = getMonthsForSelector();
-  const [currentMonth, setCurrentMonth] = React.useState(months[0].value);
+  const [months, setMonths] = React.useState<{ value: string; label: string; }[]>([]);
+  const [currentMonth, setCurrentMonth] = React.useState('');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [activeFilter, setActiveFilter] = React.useState<'all' | 'onTime' | 'late' | 'partial' | 'missing'>('all');
   const [showStartMonthDialog, setShowStartMonthDialog] = React.useState(false);
   const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
+
+  React.useEffect(() => {
+    const monthOptions = getMonthsForSelector();
+    setMonths(monthOptions);
+    if (monthOptions.length > 0) {
+      setCurrentMonth(monthOptions[0].value);
+    }
+  }, []);
 
   const branchesQuery = React.useMemo(() => {
     if (!db) return null;
@@ -61,7 +69,7 @@ export default function DashboardPage() {
   }, [branches]);
 
   const submissionsQuery = React.useMemo(() => {
-    if (!db) return null;
+    if (!db || !currentMonth) return null;
     return query(collection(db, 'submissions', currentMonth, 'data'));
   }, [db, currentMonth]);
   const { data: submissions, loading: submissionsLoading } = useCollection<Submission>(submissionsQuery);
@@ -163,7 +171,7 @@ export default function DashboardPage() {
   }, [allSubmissionsForMonth, searchTerm, activeFilter]);
 
 
-  const isLoading = branchesLoading || submissionsLoading;
+  const isLoading = branchesLoading || submissionsLoading || !currentMonth;
   
   const handleStartMonthSubmission = async () => {
     if (!app) {
@@ -341,7 +349,7 @@ export default function DashboardPage() {
 
           <div id="submissions-table" className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-1 items-center gap-2">
-                <Select value={currentMonth} onValueChange={setCurrentMonth}>
+                <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
                   <SelectTrigger className="w-full md:w-[180px]">
                     <SelectValue placeholder="월 선택" />
                   </SelectTrigger>
