@@ -1,15 +1,12 @@
 "use client";
 
 import React, { useState, useCallback, useRef } from 'react';
-import Image from 'next/image';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FileCategory, FileType, UploadedFile } from '@/lib/types';
-import { UploadCloud, FileText, Info, Loader2, Check, X, Trash2, Lock, Download } from 'lucide-react';
+import { UploadCloud, FileText, Loader2, Check, X, Trash2, Lock, Download } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
-import { guides } from '@/lib/guides';
-import { GuideDialog } from './GuideDialog';
 import {
   Tooltip,
   TooltipContent,
@@ -46,10 +43,8 @@ const formFiles: Record<string, { name: string, path: string }[]> = {
 export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename, isLocked }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const guideInfo = guides[fileType];
   const downloadableForms = formFiles[fileType];
 
   const handleFileSelect = async (files: FileList | null) => {
@@ -143,18 +138,6 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                     </TooltipContent>
                 </Tooltip>
             ))}
-            {guideInfo && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0 text-primary hover:bg-primary/10" onClick={() => setShowGuide(true)}>
-                      <Info className="h-5 w-5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                    <p>작성 가이드 보기</p>
-                </TooltipContent>
-              </Tooltip>
-            )}
           </div>
         </CardHeader>
         <CardContent>
@@ -228,16 +211,6 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
           />
         </CardContent>
       </Card>
-      {guideInfo && (
-        <GuideDialog
-          open={showGuide}
-          onOpenChange={setShowGuide}
-          fileType={fileType}
-          fileNumber={fileNumber}
-          text={guideInfo.text}
-          images={guideInfo.images}
-        />
-      )}
     </>
   );
 }
