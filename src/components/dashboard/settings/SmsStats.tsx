@@ -25,7 +25,8 @@ const StatCard = ({ title, value, icon: Icon }: { title: string; value: string |
 );
 
 export function SmsStats() {
-    const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'));
+    const [selectedMonth, setSelectedMonth] = useState('');
+    const [monthOptions, setMonthOptions] = useState<{ value: string, label: string }[]>([]);
     const [aligoPoints, setAligoPoints] = useState<string>('조회');
     const [isFetchingPoints, setIsFetchingPoints] = useState(false);
     
@@ -34,7 +35,7 @@ export function SmsStats() {
     const { admin } = useUser();
     const { toast } = useToast();
 
-    const monthOptions = useMemo(() => {
+    useEffect(() => {
         const options = [];
         let date = new Date();
         for (let i = 0; i < 6; i++) {
@@ -44,10 +45,16 @@ export function SmsStats() {
             });
             date = subMonths(date, 1);
         }
-        return options;
+        setMonthOptions(options);
+        if (options.length > 0) {
+            setSelectedMonth(options[0].value);
+        }
     }, []);
     
     const { startDate, endDate } = useMemo(() => {
+        if (!selectedMonth) {
+            return { startDate: null, endDate: null };
+        }
         const date = new Date(`${selectedMonth}-01T00:00:00`);
         return {
             startDate: startOfMonth(date),
@@ -56,7 +63,7 @@ export function SmsStats() {
     }, [selectedMonth]);
 
     const smsLogsQuery = useMemo(() => {
-        if (!db) return null;
+        if (!db || !startDate || !endDate) return null;
         return query(
             collection(db, 'smsLogs'),
             where('sentAt', '>=', Timestamp.fromDate(startDate)),
@@ -116,6 +123,19 @@ export function SmsStats() {
     };
 
     if (!admin?.isAdmin) return null;
+
+    if (monthOptions.length === 0) {
+        return (
+            <Card>
+                 <CardHeader>
+                    <CardTitle>SMS/알림톡 발송 통계</CardTitle>
+                 </CardHeader>
+                 <CardContent>
+                    <Loader2 className="h-6 w-6 animate-spin"/>
+                 </CardContent>
+            </Card>
+        )
+    }
 
     return (
         <Card>
