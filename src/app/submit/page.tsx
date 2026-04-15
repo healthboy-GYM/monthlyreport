@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useMemo, useEffect } from 'react';
+import Link from 'next/link';
 import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
 import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles } from '@/lib/types';
@@ -59,12 +60,14 @@ export default function SubmitPage() {
   const [deletingFilename, setDeletingFilename] = useState<string | null>(null);
   
   const [month, setMonth] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const months = getMonthsForSelector();
     if (months.length > 0) {
       setMonth(months[0].value);
     }
+    setIsLoading(false);
   }, []);
   
   const branchesQuery = useMemo(() => {
@@ -242,11 +245,11 @@ export default function SubmitPage() {
     // State will be reset by the useEffect when selectedBranch becomes null
   };
   
-  if (branchesLoading) {
+  if (branchesLoading || isLoading) {
     return (
         <div className="flex items-center justify-center h-[60vh]">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="ml-4 text-lg">지점 목록을 불러오는 중입니다...</p>
+            <p className="ml-4 text-lg">데이터를 불러오는 중입니다...</p>
         </div>
     );
   }
@@ -293,6 +296,24 @@ export default function SubmitPage() {
   return (
     <div className="container mx-auto max-w-5xl space-y-8">
       <DeadlineInfo month={month} />
+       {process.env.NEXT_PUBLIC_GUIDE_URL && (
+            <Card className="bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800">
+                <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                    <div className="flex items-center gap-3">
+                        <span className="text-2xl" role="img" aria-label="clipboard">📋</span>
+                        <div>
+                            <h3 className="font-semibold text-blue-900 dark:text-blue-200">제출 방법을 모르시나요?</h3>
+                            <p className="text-sm text-muted-foreground">상세한 작성 가이드를 노션에서 확인하세요.</p>
+                        </div>
+                    </div>
+                    <Button asChild>
+                        <Link href={process.env.NEXT_PUBLIC_GUIDE_URL} target="_blank" rel="noopener noreferrer">
+                            가이드 보기 &rarr;
+                        </Link>
+                    </Button>
+                </div>
+            </Card>
+        )}
       <SummaryCard
         branchName={selectedBranch.name}
         month={new Date(month).getMonth() + 1 + ''}
