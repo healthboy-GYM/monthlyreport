@@ -32,7 +32,7 @@ const templates = {
       key: 'reminder',
       tplCode: 'UG_9095',
       subject: '헬스보이짐 제출 독려 안내',
-      message: '#{지점명} #{월} 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.',
+      message: '#{지점명} 담당자님, #{월} 보고서 제출을 부탁드립니다.\n미제출 항목을 확인하고 제출해 주세요.',
       label: "제출 독려"
     },
     deadline: {
@@ -46,7 +46,7 @@ const templates = {
         key: 'overdue',
         tplCode: 'UG_9092',
         subject: '헬스보이짐 마감 초과 안내',
-        message: '#{지점명} #{월} 보고서가 아직 미제출 상태입니다.',
+        message: '#{지점명} #{월} 보고서가 아직 미제출 상태입니다.\n즉시 제출 후 본사에 연락해 주세요.',
         label: "마감 초과 안내"
     }
 };
