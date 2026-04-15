@@ -1371,6 +1371,9 @@ export const resetSubmission = https.onCall({
   fileTypes.forEach((type: FileType) => {
     initialFiles[type] = {
       files: [],
+      count: 0,
+      required: fileRequirements[type].value,
+      uploaded: false,
       isComplete: false,
       requirement: fileRequirements[type],
     };
@@ -1522,3 +1525,4 @@ export const deleteSubmissionFile = https.onCall({
 
     return { success: true };
 });
+
