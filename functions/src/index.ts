@@ -993,7 +993,10 @@ export const sendManualAlimtalk = https.onCall(
       allBranchDocs.forEach(doc => {
         const branch = doc.data();
         if (branch.phone) {
-           const personalizedMessage = message.replace(/#\{지점명\}/g, branch.name).replace(/#\{월\}/g, month ? month.split('-')[1] + '월' : '');
+           const mon = month && month.includes('-') ? month.split('-')[1] : '';
+           const personalizedMessage = message
+            .replace(/#\{지점명\}/g, branch.name)
+            .replace(/#\{월\}/g, mon ? mon + '월' : '');
            
            let button: AlimtalkButton | undefined = undefined;
             if (tplCode === 'UG_9095' || tplCode === 'UG_9091' || tplCode === 'UG_9092') {

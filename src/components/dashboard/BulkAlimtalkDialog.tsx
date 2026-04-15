@@ -62,12 +62,14 @@ export function BulkAlimtalkDialog({ submissions, open, onOpenChange }: BulkAlim
     const template = Object.values(templates).find(t => t.key === selectedTemplateKey);
     if (!template) return '';
     
-    const month = submissions[0]?.month?.split('-')[1] + '월';
+    const monthValue = submissions[0]?.month;
+    const monthDisplay = monthValue && monthValue.includes('-') ? monthValue.split('-')[1] + '월' : 'OO월';
+
     const branchName = submissions.length > 1 ? 'OO' : submissions[0]?.branchName || 'OO';
 
     return template.message
       .replace(/#\{지점명\}/g, branchName)
-      .replace(/#\{월\}/g, month);
+      .replace(/#\{월\}/g, monthDisplay);
 
   }, [selectedTemplateKey, submissions]);
 
