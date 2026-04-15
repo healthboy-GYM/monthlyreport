@@ -10,9 +10,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2, Send } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2, Send, Trash2 } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -34,8 +35,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { useUser, useFirestore } from '@/firebase';
+import { useUser, useFirestore, useFirebaseApp } from '@/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Separator } from '../ui/separator';
 import { FinancialSummary } from './FinancialSummary';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -77,6 +79,9 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<Submission | null>(null);
   const [lockTarget, setLockTarget] = useState<Submission | null>(null);
+  const [resetTarget, setResetTarget] = useState<Submission | null>(null);
+  const [deleteDriveFiles, setDeleteDriveFiles] = useState(false);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<{ submission: Submission; fileType: FileType; file: UploadedFile; } | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<Submission | null>(null);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
@@ -85,6 +90,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
 
   const { toast } = useToast();
   const db = useFirestore();
+  const app = useFirebaseApp();
   const { admin: adminUser } = useUser();
 
   useEffect(() => {
@@ -178,6 +184,51 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
         setLockTarget(null);
     }
   }
+  
+  const handleResetSubmission = async () => {
+    if (!resetTarget || !app) return;
+    setIsSubmittingAction(true);
+
+    try {
+        const functions = getFunctions(app, 'us-central1');
+        const resetFn = httpsCallable(functions, 'resetSubmission');
+        await resetFn({
+            month: resetTarget.month,
+            branchId: resetTarget.id,
+            deleteFromDrive: deleteDriveFiles,
+        });
+        toast({ title: '초기화 완료', description: `${resetTarget.branchName}의 제출 데이터가 초기화되었습니다.` });
+    } catch(e: any) {
+        console.error('Reset error: ', e);
+        toast({ variant: 'destructive', title: '초기화 실패', description: e.message });
+    } finally {
+        setIsSubmittingAction(false);
+        setResetTarget(null);
+    }
+  };
+
+  const handleDeleteFile = async () => {
+    if (!deleteFileTarget || !app) return;
+    setIsSubmittingAction(true);
+
+    try {
+        const functions = getFunctions(app, 'us-central1');
+        const deleteFn = httpsCallable(functions, 'deleteSubmissionFile');
+        await deleteFn({
+            month: deleteFileTarget.submission.month,
+            branchId: deleteFileTarget.submission.id,
+            fileType: deleteFileTarget.fileType,
+            file: deleteFileTarget.file,
+        });
+        toast({ title: '파일 삭제 완료', description: `파일이 성공적으로 삭제되었습니다.` });
+    } catch (e: any) {
+        console.error('File delete error: ', e);
+        toast({ variant: 'destructive', title: '파일 삭제 실패', description: e.message });
+    } finally {
+        setIsSubmittingAction(false);
+        setDeleteFileTarget(null);
+    }
+  }
 
 
   const handleDownloadAllFiles = (submission: Submission) => {
@@ -230,28 +281,45 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     }
   }
 
-  const renderFile = (file: UploadedFile, fileType: string, index: number) => (
-    <div key={index} className="flex items-center gap-3 p-2 rounded-md bg-muted/50 border overflow-hidden">
+  const renderFile = (file: UploadedFile, fileType: string, index: number, submission: Submission) => (
+    <div key={index} className="flex items-center gap-2 p-2 rounded-md bg-muted/50 border overflow-hidden">
         <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
         <div className="flex-grow overflow-hidden">
             <p className="text-sm font-medium truncate" title={file.filename}>{file.filename.substring(file.filename.indexOf('_') + 1)}</p>
              <p className="text-xs text-muted-foreground">
                 {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : (file.uploadedAt as any).toDate(), 'yyyy-MM-dd HH:mm') : ''}
             </p>
-            <div className="flex items-center gap-2 mt-1 flex-wrap">
-                {file.storageUrl && 
-                    <Button asChild variant="link" size="sm" className="h-auto p-0">
-                    <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+            {file.storageUrl && 
+                <Button asChild variant="link" size="sm" className="h-auto p-0 text-xs">
+                <a href={file.storageUrl} target="_blank" rel="noopener noreferrer">다운로드</a>
+                </Button>
+            }
+            {file.driveUrl && 
+                <Button asChild variant="link" size="sm" className="h-auto p-0 text-xs text-blue-600">
+                <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
+                    Drive <ExternalLink className="h-3 w-3"/>
+                </a>
+                </Button>
+            }
+             {adminUser?.isAdmin && !submission.locked &&
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                        onClick={() => setDeleteFileTarget({ submission, fileType: fileType as FileType, file })}
+                    >
+                        <Trash2 className="h-4 w-4"/>
                     </Button>
-                }
-                {file.driveUrl && 
-                    <Button asChild variant="link" size="sm" className="h-auto p-0 text-blue-600">
-                    <a href={file.driveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">
-                        Drive 보기 <ExternalLink className="h-3 w-3"/>
-                    </a>
-                    </Button>
-                }
-            </div>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>파일 삭제</p>
+                  </TooltipContent>
+                </Tooltip>
+             }
         </div>
     </div>
   )
@@ -375,10 +443,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent>
-                            <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDownloadAllFiles(sub); }}>
-                              <FileDown className="mr-2 h-4 w-4" />
-                              <span>파일 전체 다운로드</span>
-                            </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -405,7 +469,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                     {fileTypes.map((type) => {
                                         const category = sub.files?.[type];
                                         const files = category?.files || [];
-                                        const requirement = fileRequirements[type];
+                                        const requirement = fileRequirements[type as FileType];
                                         const isComplete = requirement && ((files.length >= requirement.value && requirement.type === 'min') || (files.length === requirement.value && requirement.type === 'exact'));
 
                                         return (
@@ -421,7 +485,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                         </div>
                                         {files.length > 0 ? (
                                             <div className="flex flex-col gap-2 pl-1">
-                                                {files.map((file, i) => renderFile(file, type, i))}
+                                                {files.map((file, i) => renderFile(file, type, i, sub))}
                                             </div>
                                         ) : (
                                             <p className="text-xs text-muted-foreground mt-1 pl-7">미제출</p>
@@ -434,6 +498,19 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                     <FinancialSummary submission={sub} />
                                 </>
                                 )}
+                                <Separator className="my-4" />
+                                <div className="flex items-center justify-end gap-2 px-1 pb-2">
+                                    {adminUser?.role === 'master' && sub.status !== '미제출' && (
+                                        <Button variant="destructive" size="sm" onClick={() => setResetTarget(sub)}>
+                                            <Trash2 className="mr-2 h-4 w-4" />
+                                            제출 초기화
+                                        </Button>
+                                    )}
+                                    <Button variant="outline" size="sm" onClick={() => handleDownloadAllFiles(sub)}>
+                                        <FileDown className="mr-2 h-4 w-4" />
+                                        전체 파일 다운로드
+                                    </Button>
+                                </div>
                               </div>
                           </CollapsibleContent>
                         </Collapsible>
@@ -514,6 +591,46 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 </AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!resetTarget} onOpenChange={(o) => !isSubmittingAction && setResetTarget(null)}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>{resetTarget?.branchName}의 {resetTarget?.month}월 제출 자료를 초기화하시겠습니까?</AlertDialogTitle>
+                <AlertDialogDescription>
+                    업로드된 모든 파일이 Storage에서 삭제되며, 제출 기록이 초기화됩니다. 이 작업은 되돌릴 수 없습니다.
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+             <div className="flex items-center space-x-2 my-4">
+                <Checkbox id="delete-drive-files" checked={deleteDriveFiles} onCheckedChange={c => setDeleteDriveFiles(!!c)} />
+                <Label htmlFor="delete-drive-files" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                    Google Drive 파일도 함께 삭제합니다.
+                </Label>
+            </div>
+            <AlertDialogFooter>
+                <AlertDialogCancel disabled={isSubmittingAction}>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleResetSubmission} disabled={isSubmittingAction} className="bg-destructive hover:bg-destructive/90">
+                    {isSubmittingAction && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {isSubmittingAction ? '초기화 중...' : '확인 및 초기화'}
+                </AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!deleteFileTarget} onOpenChange={(o) => !isSubmittingAction && setDeleteFileTarget(null)}>
+          <AlertDialogContent>
+              <AlertDialogHeader>
+                  <AlertDialogTitle>파일을 삭제하시겠습니까?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                      '{deleteFileTarget?.file.filename.substring(deleteFileTarget.file.filename.indexOf('_') + 1)}' 파일을 삭제합니다. 이 작업은 되돌릴 수 없습니다.
+                  </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isSubmittingAction}>취소</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleDeleteFile} disabled={isSubmittingAction} className="bg-destructive hover:bg-destructive/90">
+                      {isSubmittingAction && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      삭제
+                  </AlertDialogAction>
+              </AlertDialogFooter>
+          </AlertDialogContent>
       </AlertDialog>
     </>
   );

@@ -36,7 +36,7 @@ const formFiles: Record<string, { name: string; path: string; downloadName: stri
   '환불 리스트': [{ name: '환불 리스트 양식', path: '/guides/26년00월_ㅇㅇ점_환불리스트.xlsx', downloadName: '환불리스트_양식.xlsx' }],
   '급여대장': [
     { name: '급여 리스트 양식', path: '/guides/26년00월_ㅇㅇ지점_급여리스트.xlsx', downloadName: '급여리스트_양식.xlsx' },
-    { name: '총페이롤 양식', path: '/guides/26년01월_ㅇㅇ지점_총페이롤.xlsx', downloadName: '총페이롤_양식.xlsx' },
+    { name: '총페이롤 양식', path: '/guides/26년01월_ㅇㅇ점_지점_총페이롤.xlsx', downloadName: '총페이롤_양식.xlsx' },
   ],
 };
 

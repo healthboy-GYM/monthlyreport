@@ -96,7 +96,7 @@ export interface MonthlyStats {
     updatedAt: Timestamp | string;
 }
 
-export type RemindLogType = "시작알림" | "1차" | "2차" | "수동" | "잠금해제";
+export type RemindLogType = "시작알림" | "1차" | "2차" | "수동" | "잠금해제" | "초기화" | "파일삭제";
 
 export interface RemindLog {
   branchId: string;

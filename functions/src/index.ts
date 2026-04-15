@@ -1335,3 +1335,190 @@ export const deleteAlimtalkTemplate = https.onCall(
     }
   }
 );
+
+
+export const resetSubmission = https.onCall({
+  secrets: ['GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY', 'GOOGLE_DRIVE_ROOT_FOLDER_ID'],
+  vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+  vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+}, async (request) => {
+  // 1. Auth check for master admin
+  const callerUid = request.auth?.uid;
+  if (!callerUid) {
+    throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+  }
+  const adminDoc = await db.collection('admins').doc(callerUid).get();
+  if (!adminDoc.exists || adminDoc.data()?.role !== 'master') {
+    throw new HttpsError('permission-denied', '마스터 관리자만 실행할 수 있습니다.');
+  }
+  const adminName = adminDoc.data()?.name || adminDoc.data()?.email;
+
+  // 2. Get data
+  const { month, branchId, deleteFromDrive } = request.data;
+  if (!month || !branchId) {
+    throw new HttpsError('invalid-argument', '월과 지점 ID는 필수입니다.');
+  }
+
+  const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+  const submissionSnap = await submissionRef.get();
+  if (!submissionSnap.exists) {
+    throw new HttpsError('not-found', '해당 제출 데이터를 찾을 수 없습니다.');
+  }
+  const branchName = submissionSnap.data()!.branchName;
+
+  // 3. Firestore Reset
+  const initialFiles: Partial<SubmissionFiles> = {};
+  fileTypes.forEach((type: FileType) => {
+    initialFiles[type] = {
+      files: [],
+      isComplete: false,
+      requirement: fileRequirements[type],
+    };
+  });
+
+  await submissionRef.update({
+    status: '미제출',
+    deadlineStatus: '미제출',
+    locked: false,
+    lockedAt: null,
+    unlockedAt: null,
+    unlockedBy: null,
+    submittedAt: null,
+    lastUploadAt: null,
+    daysOverdue: 0,
+    aiSummary: null,
+    aiAnalyzedAt: null,
+    files: initialFiles,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+
+  // 4. Storage Deletion
+  const prefix = `submissions/${month}/${branchId}/`;
+  await storage.bucket().deleteFiles({ prefix });
+
+  // 5. Drive Deletion (Optional)
+  if (deleteFromDrive) {
+    try {
+      const drive = await getDriveClient();
+      const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!;
+      const [yearStr] = month.split('-');
+      
+      const getFolderId = async (name: string, parentId: string) => {
+         const res = await drive.files.list({
+            supportsAllDrives: true,
+            includeItemsFromAllDrives: true,
+            q: `name='${name.replace(/'/g, "\\'")}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
+            fields: 'files(id)',
+        });
+        return res.data.files && res.data.files.length > 0 ? res.data.files[0].id : null;
+      }
+      
+      const yearFolderId = await getFolderId(yearStr, rootFolderId);
+      if (yearFolderId) {
+        const monthFolderId = await getFolderId(month, yearFolderId);
+        if (monthFolderId) {
+          const accountingFolderId = await getFolderId('회계자료', monthFolderId);
+          const worklogFolderId = await getFolderId('업무일지', monthFolderId);
+
+          const findAndDelete = async (parentId: string | null, name: string) => {
+            if (!parentId) return;
+            const folderIdToDelete = await getFolderId(name, parentId);
+            if (folderIdToDelete) {
+                await drive.files.delete({ fileId: folderIdToDelete, supportsAllDrives: true });
+            }
+          };
+
+          await findAndDelete(accountingFolderId, branchName);
+          await findAndDelete(worklogFolderId, branchName);
+        }
+      }
+    } catch (e: any) {
+      console.error("Google Drive deletion failed:", e.message);
+    }
+  }
+  
+  // 6. Logging
+  await db.collection('remindLogs').add({
+      type: '초기화',
+      branchName: branchName,
+      branchId: branchId,
+      month: month,
+      sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      messageContent: `${adminName}님이 초기화했습니다. (Drive 파일 삭제: ${deleteFromDrive ? '예' : '아니오'})`,
+  });
+  
+  await updateMonthlyStats(month);
+
+  return { success: true, message: `${branchName}의 ${month}월 제출이 초기화되었습니다.` };
+});
+
+
+export const deleteSubmissionFile = https.onCall({
+  secrets: ['GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY'],
+  vpcConnector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us',
+  vpcConnectorEgressSettings: 'ALL_TRAFFIC',
+}, async (request) => {
+    const callerUid = request.auth?.uid;
+    if (!callerUid) {
+      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+    }
+    const adminDoc = await db.collection('admins').doc(callerUid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new HttpsError('permission-denied', '관리자만 실행할 수 있습니다.');
+    }
+    const adminName = adminDoc.data()?.name || adminDoc.data()?.email;
+
+    const { month, branchId, fileType, file: fileToDelete } = request.data as { month: string, branchId: string, fileType: string, file: UploadedFile };
+    if (!month || !branchId || !fileType || !fileToDelete || !fileToDelete.filename) {
+        throw new HttpsError('invalid-argument', '필수 파라미터가 누락되었습니다.');
+    }
+
+    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+    
+    const storagePath = `submissions/${month}/${branchId}/${fileType}/${fileToDelete.filename}`;
+    try {
+        await storage.bucket().file(storagePath).delete();
+    } catch(e: any) {
+        console.warn(`Storage file deletion failed (might be already deleted): ${storagePath}`, e.message);
+    }
+
+    if (fileToDelete.driveFileId) {
+        try {
+            const drive = await getDriveClient();
+            await drive.files.delete({ fileId: fileToDelete.driveFileId, supportsAllDrives: true });
+        } catch(e: any) {
+            console.warn(`Drive file deletion failed: ${fileToDelete.driveFileId}`, e.message);
+        }
+    }
+
+    await db.runTransaction(async (transaction) => {
+        const submissionDoc = await transaction.get(submissionRef);
+        if (!submissionDoc.exists) {
+            throw new HttpsError('not-found', '제출 데이터를 찾을 수 없습니다.');
+        }
+        
+        const submissionData = submissionDoc.data()!;
+        const filesData = submissionData.files as SubmissionFiles;
+        const category = filesData[fileType as FileType];
+        
+        if (!category || !Array.isArray(category.files)) return;
+
+        const fileToRemove = category.files.find(f => f.filename === fileToDelete.filename);
+        if (!fileToRemove) return;
+
+        transaction.update(submissionRef, { [`files.${fileType}.files`]: admin.firestore.FieldValue.arrayRemove(fileToRemove) });
+    });
+    
+     await db.collection('remindLogs').add({
+      type: '파일삭제',
+      branchName: (await submissionRef.get()).data()!.branchName,
+      branchId: branchId,
+      month: month,
+      sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      messageContent: `${adminName}님이 [${fileType}] '${fileToDelete.filename.substring(fileToDelete.filename.indexOf('_') + 1)}' 파일을 삭제했습니다.`,
+     });
+
+    await updateMonthlyStats(month);
+
+    return { success: true };
+});
