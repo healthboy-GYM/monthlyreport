@@ -12,7 +12,7 @@ import {
   SidebarTrigger,
   SidebarInset,
 } from '@/components/ui/sidebar';
-import { Home, LogOut, Building, Settings } from 'lucide-react';
+import { Home, LogOut, Building, Settings, HelpCircle } from 'lucide-react';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
@@ -91,6 +91,14 @@ export default function DashboardLayout({
                     <Link href="/dashboard/settings">
                       <Settings />
                       계정 및 설정
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith('/dashboard/guide')}>
+                    <Link href="/dashboard/guide">
+                      <HelpCircle />
+                      사용 가이드
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

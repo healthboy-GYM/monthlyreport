@@ -12,6 +12,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import Link from "next/link"
+import { HelpCircle, Settings, LogOut } from "lucide-react"
+
 
 interface UserNavProps {
   name: string
@@ -44,16 +46,23 @@ export function UserNav({ name, email, imageUrl, onLogout }: UserNavProps) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem>
-            계정 설정
+          <DropdownMenuItem asChild>
+            <Link href="/dashboard/settings">
+                <Settings className="mr-2 h-4 w-4"/>
+                <span>계정 설정</span>
+            </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem>
-            도움말
+          <DropdownMenuItem asChild>
+            <Link href="/dashboard/guide">
+                <HelpCircle className="mr-2 h-4 w-4"/>
+                <span>사용 가이드</span>
+            </Link>
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onLogout}>
-           로그아웃
+            <LogOut className="mr-2 h-4 w-4"/>
+           <span>로그아웃</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
