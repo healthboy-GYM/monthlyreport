@@ -21,6 +21,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
@@ -342,15 +343,6 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
 
   return (
     <>
-      <div className="flex items-center gap-2 mb-4">
-        <Button 
-            variant="outline" 
-            onClick={handleSelectNotSubmitted}
-            disabled={!submissions.some(s => s.status === '미제출')}
-        >
-            미제출만 선택
-        </Button>
-      </div>
       <div className="rounded-md border">
           <Table>
             <TableHeader>
@@ -405,33 +397,20 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       <TableCell className="text-center">
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <Badge
+                                 <Badge
                                 variant="outline"
                                 className={cn(
-                                    "cursor-pointer",
                                     sub.locked
-                                    ? "border-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    ? "border-gray-300"
                                     : "border-green-300 bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300"
                                 )}
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (sub.status === '미제출') {
-                                        toast({ variant: 'destructive', title: '알림', description: '미제출 상태에서는 잠글 수 없습니다.' });
-                                        return;
-                                    }
-                                    if (sub.locked) {
-                                    setUnlockTarget(sub);
-                                    } else {
-                                    setLockTarget(sub);
-                                    }
-                                }}
                                 >
                                 {sub.locked ? <Lock className="mr-1 h-3 w-3" /> : <Unlock className="mr-1 h-3 w-3" />}
                                 {sub.locked ? "잠김" : "열림"}
                                 </Badge>
                             </TooltipTrigger>
                             <TooltipContent>
-                                {sub.locked ? <p>클릭하여 잠금 해제</p> : <p>클릭하여 잠금</p>}
+                                {sub.locked ? <p>제출이 잠겨 수정할 수 없습니다.</p> : <p>제출이 열려있어 수정 가능합니다.</p>}
                             </TooltipContent>
                         </Tooltip>
                       </TableCell>
@@ -443,15 +422,31 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent>
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setNotificationTarget(sub);
-                              }}
-                            >
+                             <DropdownMenuItem onClick={() => setNotificationTarget(sub)}>
                               <MessageSquareWarning className="mr-2 h-4 w-4" />
                               <span>수동 알림톡 발송</span>
                             </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                             {sub.locked ? (
+                                <DropdownMenuItem onClick={() => setUnlockTarget(sub)} disabled={!adminUser?.isAdmin}>
+                                    <Unlock className="mr-2 h-4 w-4" />
+                                    <span>잠금 해제</span>
+                                </DropdownMenuItem>
+                            ) : (
+                                <DropdownMenuItem onClick={() => setLockTarget(sub)} disabled={!adminUser?.isAdmin || sub.status === '미제출'}>
+                                    <Lock className="mr-2 h-4 w-4" />
+                                    <span>제출 잠금</span>
+                                </DropdownMenuItem>
+                            )}
+                             {adminUser?.role === 'master' && sub.status !== '미제출' && (
+                                <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => setResetTarget(sub)} className="text-destructive focus:text-destructive">
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    <span>제출 초기화</span>
+                                </DropdownMenuItem>
+                                </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </TableCell>
@@ -496,21 +491,15 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                     </div>
                                     <Separator className="my-4" />
                                     <FinancialSummary submission={sub} />
+                                    <Separator className="my-4" />
+                                    <div className="flex items-center justify-end gap-2 px-1 pb-2">
+                                        <Button variant="outline" size="sm" onClick={() => handleDownloadAllFiles(sub)}>
+                                            <FileDown className="mr-2 h-4 w-4" />
+                                            전체 파일 다운로드
+                                        </Button>
+                                    </div>
                                 </>
                                 )}
-                                <Separator className="my-4" />
-                                <div className="flex items-center justify-end gap-2 px-1 pb-2">
-                                    {adminUser?.role === 'master' && sub.status !== '미제출' && (
-                                        <Button variant="destructive" size="sm" onClick={() => setResetTarget(sub)}>
-                                            <Trash2 className="mr-2 h-4 w-4" />
-                                            제출 초기화
-                                        </Button>
-                                    )}
-                                    <Button variant="outline" size="sm" onClick={() => handleDownloadAllFiles(sub)}>
-                                        <FileDown className="mr-2 h-4 w-4" />
-                                        전체 파일 다운로드
-                                    </Button>
-                                </div>
                               </div>
                           </CollapsibleContent>
                         </Collapsible>
@@ -531,6 +520,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                     </div>
                     <div className="flex items-center gap-2">
                         <Button variant="ghost" size="sm" onClick={() => setSelectedRowIds([])}>선택 해제</Button>
+                        <Button size="sm" onClick={handleSelectNotSubmitted} disabled={!submissions.some(s => s.status === '미제출')}>미제출만 선택</Button>
                         <Button size="sm" onClick={() => setIsBulkSendOpen(true)}>
                             <Send className="mr-2 h-4 w-4" />
                             알림톡 일괄 발송

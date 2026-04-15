@@ -99,7 +99,7 @@ export default function LoginPage() {
         </div>
         <Card className="rounded-lg shadow-xl">
           <CardHeader>
-            <CardTitle className="text-2xl font-bold text-center">로그인</CardTitle>
+            <CardTitle className="text-2xl font-bold text-center">관리자 로그인</CardTitle>
             <CardDescription className="text-center">헬스보이짐 보고서 자동화 시스템</CardDescription>
           </CardHeader>
           <CardContent>

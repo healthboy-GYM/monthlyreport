@@ -312,6 +312,8 @@ export default function DashboardPage() {
             late={late}
             partial={partial}
             missing={missing}
+            activeFilter={activeFilter}
+            onFilterClick={setActiveFilter}
           />
 
           <div className="grid gap-6 md:grid-cols-3">
@@ -327,24 +329,6 @@ export default function DashboardPage() {
                 onItemClick={handleMissingItemClick}
                 onViewAllClick={handleViewAllMissing}
              />
-          </div>
-
-          <div className="flex items-center gap-1 border-b pb-2 overflow-x-auto">
-            <Button size="sm" variant={activeFilter === 'all' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('all')} className="shrink-0">
-                전체 <Badge variant={activeFilter === 'all' ? 'default' : 'secondary'} className="ml-2">{totalBranches}</Badge>
-            </Button>
-            <Button size="sm" variant={activeFilter === 'onTime' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('onTime')} className="shrink-0">
-                기한내 완료 <Badge variant={activeFilter === 'onTime' ? 'default' : 'secondary'} className="ml-2">{onTime}</Badge>
-            </Button>
-            <Button size="sm" variant={activeFilter === 'late' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('late')} className="shrink-0">
-                지각 제출 <Badge variant={activeFilter === 'late' ? 'default' : 'secondary'} className="ml-2">{late}</Badge>
-            </Button>
-            <Button size="sm" variant={activeFilter === 'partial' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('partial')} className="shrink-0">
-                부분제출 <Badge variant={activeFilter === 'partial' ? 'default' : 'secondary'} className="ml-2">{partial}</Badge>
-            </Button>
-            <Button size="sm" variant={activeFilter === 'missing' ? 'secondary' : 'ghost'} onClick={() => setActiveFilter('missing')} className="shrink-0">
-                미제출 <Badge variant={activeFilter === 'missing' ? 'default' : 'secondary'} className="ml-2">{missing}</Badge>
-            </Button>
           </div>
 
           <div id="submissions-table" className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

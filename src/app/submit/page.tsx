@@ -16,7 +16,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DeadlineInfo } from '@/components/submit/DeadlineInfo';
 import { CompletionCard } from '@/components/submit/CompletionCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
 export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
   '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
@@ -57,6 +68,7 @@ export default function SubmitPage() {
   const [submitterName, setSubmitterName] = useState('');
   const [files, setFiles] = useState<SubmissionFiles>(createInitialFilesState());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConfirmingSubmit, setIsConfirmingSubmit] = useState(false);
   const [deletingFilename, setDeletingFilename] = useState<string | null>(null);
   
   const [month, setMonth] = useState('');
@@ -223,6 +235,7 @@ export default function SubmitPage() {
     if (!subDocRef || !allCategoriesComplete) return;
 
     setIsSubmitting(true);
+    setIsConfirmingSubmit(false);
     
     try {
       await updateDoc(subDocRef, {
@@ -253,39 +266,6 @@ export default function SubmitPage() {
         </div>
     );
   }
-  
-  if (!selectedBranch) {
-    return (
-      <div className="flex items-center justify-center h-[60vh]">
-          <Card className="w-full max-w-md">
-              <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Building className="h-6 w-6 text-primary"/>지점 선택</CardTitle>
-                  <CardDescription>보고서를 제출할 지점을 선택해주세요.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                  <Select onValueChange={(branchId) => setSelectedBranch(branches?.find(b => b.id === branchId) || null)}>
-                      <SelectTrigger className="w-full h-12 text-base">
-                          <SelectValue placeholder="지점을 선택하세요..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                          {branches?.filter(b => b.active).map(branch => (
-                              <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
-                          ))}
-                      </SelectContent>
-                  </Select>
-              </CardContent>
-          </Card>
-      </div>
-    )
-  }
-
-  if (!month) {
-    return (
-        <div className="flex items-center justify-center h-[60vh]">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        </div>
-    );
-  }
 
   const isLocked = submissionData?.locked === true;
 
@@ -295,111 +275,162 @@ export default function SubmitPage() {
   
   return (
     <div className="container mx-auto max-w-5xl space-y-8">
-      <DeadlineInfo month={month} />
-       {process.env.NEXT_PUBLIC_GUIDE_URL && (
-            <Card className="bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800">
-                <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div className="flex items-center gap-3">
-                        <span className="text-2xl" role="img" aria-label="clipboard">📋</span>
-                        <div>
-                            <h3 className="font-semibold text-blue-900 dark:text-blue-200">제출 방법을 모르시나요?</h3>
-                            <p className="text-sm text-muted-foreground">상세한 작성 가이드를 노션에서 확인하세요.</p>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Building className="h-6 w-6 text-primary" />1. 지점 및 제출 월 선택</CardTitle>
+          <CardDescription>보고서를 제출할 지점과 해당 월을 선택해주세요.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Select onValueChange={(branchId) => setSelectedBranch(branches?.find(b => b.id === branchId) || null)} value={selectedBranch?.id}>
+            <SelectTrigger className="w-full h-12 text-base">
+                <SelectValue placeholder="지점을 선택하세요..." />
+            </SelectTrigger>
+            <SelectContent>
+                {branches?.filter(b => b.active).map(branch => (
+                    <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <Select value={month} onValueChange={setMonth} disabled={isLoading || getMonthsForSelector().length === 0}>
+            <SelectTrigger className="w-full h-12 text-base">
+                <SelectValue placeholder="제출 월 선택" />
+            </SelectTrigger>
+            <SelectContent>
+                {getMonthsForSelector().map(m => (
+                    <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </CardContent>
+      </Card>
+      
+      <div className={cn(!selectedBranch && "opacity-30 pointer-events-none")}>
+        <div className="space-y-8">
+          <DeadlineInfo month={month} />
+           {process.env.NEXT_PUBLIC_GUIDE_URL && (
+                <Card className="bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800">
+                    <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                        <div className="flex items-center gap-3">
+                            <span className="text-2xl" role="img" aria-label="clipboard">📋</span>
+                            <div>
+                                <h3 className="font-semibold text-blue-900 dark:text-blue-200">제출 방법을 모르시나요?</h3>
+                                <p className="text-sm text-muted-foreground">상세한 작성 가이드를 노션에서 확인하세요.</p>
+                            </div>
                         </div>
+                        <Button asChild>
+                            <Link href={process.env.NEXT_PUBLIC_GUIDE_URL} target="_blank" rel="noopener noreferrer">
+                                가이드 보기 &rarr;
+                            </Link>
+                        </Button>
                     </div>
-                    <Button asChild>
-                        <Link href={process.env.NEXT_PUBLIC_GUIDE_URL} target="_blank" rel="noopener noreferrer">
-                            가이드 보기 &rarr;
-                        </Link>
-                    </Button>
-                </div>
-            </Card>
-        )}
-      <SummaryCard
-        branchName={selectedBranch.name}
-        month={new Date(month).getMonth() + 1 + ''}
-        completedCategories={completedCategoriesCount}
-        totalCategories={fileTypes.length}
-      />
-       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <Card className="md:col-span-2">
-                <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                        <User className="h-5 w-5 text-primary" />
-                        제출자 정보
-                    </CardTitle>
-                    <CardDescription>보고서를 제출하는 담당자분의 성함을 입력해주세요.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <Input
-                        placeholder="예: 홍길동"
-                        value={submitterName}
-                        onChange={(e) => setSubmitterName(e.target.value)}
-                        disabled={isLocked}
-                    />
-                </CardContent>
-            </Card>
+                </Card>
+            )}
+          <SummaryCard
+            branchName={selectedBranch?.name || "지점"}
+            month={new Date(month).getMonth() + 1 + ''}
+            completedCategories={completedCategoriesCount}
+            totalCategories={fileTypes.length}
+          />
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                <Card className="md:col-span-2">
+                    <CardHeader>
+                        <CardTitle className="text-lg flex items-center gap-2">
+                            <User className="h-5 w-5 text-primary" />
+                            2. 제출자 정보 입력
+                        </CardTitle>
+                        <CardDescription>보고서를 제출하는 담당자분의 성함을 입력해주세요.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <Input
+                            placeholder="예: 홍길동"
+                            value={submitterName}
+                            onChange={(e) => setSubmitterName(e.target.value)}
+                            disabled={isLocked}
+                        />
+                    </CardContent>
+                </Card>
 
-            <Button variant="outline" onClick={handleGoBackToBranchSelection} className="h-14">
-                <ArrowLeft className="mr-2 h-4 w-4" />
-                지점 다시 선택
-            </Button>
+                <Button variant="outline" onClick={handleGoBackToBranchSelection} className="h-14">
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    지점 다시 선택
+                </Button>
+            </div>
+          {submissionLoading ? (
+            <div className="flex items-center justify-center h-64">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="ml-4 text-lg">제출 내역을 불러오는 중입니다...</p>
+            </div>
+          ) : submissionData === null ? (
+            <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertTitle>제출이 시작되지 않았습니다</AlertTitle>
+                <AlertDescription>
+                  해당 월의 보고서 제출이 아직 시작되지 않았습니다. 관리자에게 문의하여 제출을 시작해달라고 요청하세요.
+                </AlertDescription>
+            </Alert>
+          ) : isLocked ? (
+            <Alert>
+                <Lock className="h-4 w-4" />
+                <AlertTitle>제출이 완료되어 잠겼습니다</AlertTitle>
+                <AlertDescription>
+                    제출이 최종 완료되어 더 이상 수정할 수 없습니다. 변경사항이 있는 경우 본사 담당자에게 연락하여 잠금 해제를 요청하세요.
+                </AlertDescription>
+            </Alert>
+          ) : (
+          <>
+            <h3 className="text-xl font-bold flex items-center gap-2"><FileText className="h-6 w-6 text-primary"/>3. 파일 업로드</h3>
+            <div className="grid gap-6">
+              {fileTypes.map((type, index) => (
+                <FileUploadCard
+                  key={type}
+                  fileType={type}
+                  description={fileDescriptions[type]}
+                  fileNumber={index + 1}
+                  categoryData={files[type]}
+                  requirement={fileRequirements[type]}
+                  onFileUpload={(newFiles) => handleFileUpload(type, newFiles)}
+                  onFileDelete={handleFileDelete}
+                  deletingFilename={deletingFilename}
+                  isLocked={isLocked}
+                />
+              ))}
+            </div>
+            <div className="flex justify-end pt-4">
+              <Button
+                size="lg"
+                className="w-full md:w-auto font-bold text-lg"
+                disabled={!allCategoriesComplete || !submitterName.trim() || isSubmitting || submissionLoading || isLocked}
+                onClick={() => setIsConfirmingSubmit(true)}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                    제출 중...
+                  </>
+                ) : '최종 제출하기'}
+              </Button>
+            </div>
+          </>
+          )}
         </div>
-      {submissionLoading ? (
-        <div className="flex items-center justify-center h-64">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="ml-4 text-lg">제출 내역을 불러오는 중입니다...</p>
-        </div>
-      ) : submissionData === null ? (
-        <Alert variant="destructive">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>제출이 시작되지 않았습니다</AlertTitle>
-            <AlertDescription>
-              해당 월의 보고서 제출이 아직 시작되지 않았습니다. 관리자에게 문의하여 제출을 시작해달라고 요청하세요.
-            </AlertDescription>
-        </Alert>
-      ) : isLocked ? (
-        <Alert>
-            <Lock className="h-4 w-4" />
-            <AlertTitle>제출이 완료되어 잠겼습니다</AlertTitle>
-            <AlertDescription>
-                제출이 최종 완료되어 더 이상 수정할 수 없습니다. 변경사항이 있는 경우 본사 담당자에게 연락하여 잠금 해제를 요청하세요.
-            </AlertDescription>
-        </Alert>
-      ) : (
-      <>
-        <div className="grid gap-6">
-          {fileTypes.map((type, index) => (
-            <FileUploadCard
-              key={type}
-              fileType={type}
-              description={fileDescriptions[type]}
-              fileNumber={index + 1}
-              categoryData={files[type]}
-              requirement={fileRequirements[type]}
-              onFileUpload={(newFiles) => handleFileUpload(type, newFiles)}
-              onFileDelete={handleFileDelete}
-              deletingFilename={deletingFilename}
-              isLocked={isLocked}
-            />
-          ))}
-        </div>
-        <div className="flex justify-end pt-4">
-          <Button
-            size="lg"
-            className="w-full md:w-auto font-bold text-lg"
-            disabled={!allCategoriesComplete || !submitterName.trim() || isSubmitting || submissionLoading || isLocked}
-            onClick={handleFinalSubmit}
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                제출 중...
-              </>
-            ) : '최종 제출하기'}
-          </Button>
-        </div>
-      </>
-      )}
+      </div>
+      <AlertDialog open={isConfirmingSubmit} onOpenChange={setIsConfirmingSubmit}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+            <AlertDialogTitle>최종 제출하시겠습니까?</AlertDialogTitle>
+            <AlertDialogDescription>
+                제출 후에는 더 이상 수정할 수 없습니다. 모든 파일이 올바르게 첨부되었는지 다시 한번 확인해주세요.
+            </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+            <AlertDialogCancel disabled={isSubmitting}>취소</AlertDialogCancel>
+            <AlertDialogAction onClick={handleFinalSubmit} disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                확인 및 제출
+            </AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
