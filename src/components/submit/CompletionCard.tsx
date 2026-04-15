@@ -12,9 +12,13 @@ interface CompletionCardProps {
 
 export function CompletionCard({ submission, onReset }: CompletionCardProps) {
     const isLate = submission.deadlineStatus === '지각' || submission.deadlineStatus === '부분지각';
-    const submittedAt = submission.lockedAt
-        ? typeof submission.lockedAt === 'string' ? parseISO(submission.lockedAt) : (submission.lockedAt as any).toDate()
-        : new Date();
+    
+    const dateToUse = submission.lockedAt || submission.submittedAt;
+    const submittedAtDate = dateToUse
+        ? typeof dateToUse === 'string'
+        ? parseISO(dateToUse)
+        : (dateToUse as any).toDate()
+        : null;
 
     const title = submission.locked ? "제출 완료 및 잠금" : "제출 완료";
     const description = submission.locked
@@ -33,7 +37,7 @@ export function CompletionCard({ submission, onReset }: CompletionCardProps) {
             </CardHeader>
             <CardContent>
                 <div className="mb-4 space-y-1">
-                    <p className="text-sm text-muted-foreground">최종 제출 시각: {format(submittedAt, 'yyyy-MM-dd HH:mm')}</p>
+                    {submittedAtDate && <p className="text-sm text-muted-foreground">최종 제출 시각: {format(submittedAtDate, 'yyyy-MM-dd HH:mm')}</p>}
                     {isLate ? (
                         <div className="flex items-center justify-center gap-2 text-destructive font-semibold">
                             <AlertTriangle className="h-4 w-4"/>

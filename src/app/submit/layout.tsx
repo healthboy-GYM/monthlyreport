@@ -3,6 +3,7 @@ import React from 'react';
 import Logo from '@/components/Logo';
 import Link from 'next/link';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { CurrentYear } from '@/components/CurrentYear';
 
 export default function SubmitLayout({
   children,
@@ -23,7 +24,7 @@ export default function SubmitLayout({
           {children}
         </main>
        <footer className="py-4 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} HealthBoy Gym. All rights reserved.
+        © <CurrentYear /> HealthBoy Gym. All rights reserved.
       </footer>
     </div>
     </TooltipProvider>

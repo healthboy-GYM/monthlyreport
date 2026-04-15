@@ -12,6 +12,7 @@ import { useAuth, useUser } from '@/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { useToast } from '@/hooks/use-toast';
 import Link from 'next/link';
+import { CurrentYear } from '@/components/CurrentYear';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -143,7 +144,7 @@ export default function LoginPage() {
         </Card>
       </div>
        <footer className="mt-8 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} HealthBoy Gym. All rights reserved.
+        © <CurrentYear /> HealthBoy Gym. All rights reserved.
       </footer>
     </div>
   );
