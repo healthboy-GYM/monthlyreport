@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useMounted } from '@/hooks/use-mounted';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
@@ -33,6 +34,7 @@ const numberSymbolMap: { [key: number]: string } = {
 
 export function GuideDialog({ fileNumber, fileType, text, images, open, onOpenChange }: GuideDialogProps) {
   const isMobile = useIsMobile();
+  const isMounted = useMounted();
   const [api, setApi] = useState<CarouselApi>();
   const [current, setCurrent] = useState(0);
   const [count, setCount] = useState(0);
@@ -70,6 +72,10 @@ export function GuideDialog({ fileNumber, fileType, text, images, open, onOpenCh
 
   const hasImages = images.length > 0;
   const title = `${numberSymbolMap[fileNumber] || fileNumber} ${fileType} 작성 가이드`;
+
+  if (!isMounted) {
+    return null;
+  }
 
   const content = (
     <div className="flex flex-col gap-4">
