@@ -12,6 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 
 interface FileUploadCardProps {
@@ -98,6 +99,7 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
 
   const isComplete = categoryData?.isComplete ?? false;
   const fileCount = categoryData?.files?.length ?? 0;
+  const showPasswordWarning = fileType === '급여대장' || fileType === '업무일지';
 
   return (
     <>
@@ -141,6 +143,21 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
           </div>
         </CardHeader>
         <CardContent>
+          {showPasswordWarning && (
+            <Alert variant="destructive" className="mb-4 bg-destructive/10 text-destructive dark:text-red-200">
+                <AlertTitle className="font-bold flex items-center gap-2">🔴 파일 비밀번호를 해제한 후 첨부해 주세요</AlertTitle>
+                <AlertDescription className="text-destructive/90 dark:text-red-200/90 mt-2 space-y-2">
+                    <p>비밀번호가 설정된 파일은 시스템에서 처리할 수 없습니다.</p>
+                    <div>
+                        <p className="font-semibold">해제 방법 (엑셀):</p>
+                        <ul className="list-disc list-inside text-xs space-y-1 mt-1 pl-2">
+                            <li>[검토] → [시트 보호 해제]</li>
+                            <li>또는 [파일] → [정보] → [문서 보호] → [암호로 암호화] → 암호 삭제 후 저장</li>
+                        </ul>
+                    </div>
+                </AlertDescription>
+            </Alert>
+          )}
           <div className="space-y-3">
             {fileCount > 0 && categoryData?.files && (
               <div className="space-y-2">
