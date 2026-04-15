@@ -84,7 +84,7 @@ export function AlimtalkTemplatesTable({ templates, onRefresh, onEdit }: Alimtal
                                 <TableCell className="max-w-xs truncate text-muted-foreground">{template.tpl_content}</TableCell>
                                 <TableCell>{getStatusBadge(template.inspStatus, template.status)}</TableCell>
                                 <TableCell>{template.reg_dt}</TableCell>
-                                <TableCell>{template.buttons?.button?.length || 0}개</TableCell>
+                                <TableCell>{template.buttons?.button?.length ?? 0}개</TableCell>
                                 <TableCell className="text-right">
                                     <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
