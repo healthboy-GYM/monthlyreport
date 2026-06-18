@@ -3,10 +3,10 @@
 ## Core Features:
 
 - Secure User Authentication: Firebase email/password login with role-based access for branch and admin users, ensuring proper redirection post-login.
-- Branch Report Submission Portal: Enables branches to upload 5 individual report files for the current month, showing real-time upload status per file, with drag-and-drop support and independent re-upload capabilities.
+- Branch Report Submission Portal: Enables branches to upload 7 individual report files for the current month, showing real-time upload status per file, with drag-and-drop support and independent re-upload capabilities.
 - Admin Submission Dashboard: Provides headquarters with a real-time overview of branch submission statuses (completed, partial, pending) via a detailed table with filtering, search, and collapsible rows for download links and upload timestamps.
 - Branch Account Management: Administrators can securely create and manage new branch user accounts, including email, password, contact phone, and region via a modal interface leveraging Firebase Cloud Functions Admin SDK.
-- Automated Report Reminders (AI-powered): A scheduled Cloud Function acts as an intelligent tool, automatically identifying branches with pending or partial submissions before the deadline. It then uses the Solapi API to send personalized Kakao Alimtalk reminders, dynamically detailing specific missing files, and sends summary reports to administrators.
+- Automated Report Reminders (AI-powered): A scheduled Cloud Function acts as an intelligent tool, automatically identifying branches with pending or partial submissions before the deadline. It then uses the Aligo API to send personalized Kakao Alimtalk reminders, dynamically detailing specific missing files, and sends summary reports to administrators.
 - On-Demand Reminders & Audit Log: Administrators can manually trigger immediate reminders to specific branches through the dashboard, and view a detailed log of all sent reminder messages.
 - Secure File Storage & Retrieval: Manages the structured storage of individual report files in Firebase Storage and provides administrators with secure, accessible download links directly from the dashboard.
 

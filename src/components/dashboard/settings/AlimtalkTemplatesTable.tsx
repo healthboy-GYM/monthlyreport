@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { MoreHorizontal, Edit, Trash2 } from 'lucide-react';
 import { AlimtalkTemplate } from '@/lib/types';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useFirebaseApp } from '@/firebase';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useToast } from '@/hooks/use-toast';
@@ -109,7 +110,7 @@ export function AlimtalkTemplatesTable({ templates, onRefresh, onEdit }: Alimtal
                 </Table>
             </div>
             
-            <AlertDialog open={!!deletingTemplate} onOpenChange={setDeletingTemplate}>
+            <AlertDialog open={!!deletingTemplate} onOpenChange={(isOpen) => { if (!isOpen) setDeletingTemplate(null); }}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>템플릿을 삭제하시겠습니까?</AlertDialogTitle>

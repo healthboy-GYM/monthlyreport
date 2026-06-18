@@ -125,7 +125,7 @@ export default function DashboardPage() {
     return activeBranches.map(branch => {
       const existingSubmission = submissionMap.get(branch.id);
       if (existingSubmission) {
-        return { ...existingSubmission, branchName: branch.name };
+        return { ...existingSubmission, branchName: branch.name, month: currentMonth };
       }
       return {
         id: branch.id,
@@ -170,6 +170,27 @@ export default function DashboardPage() {
     return filtered.sort((a, b) => a.branchName.localeCompare(b.branchName));
   }, [allSubmissionsForMonth, searchTerm, activeFilter]);
 
+  // 주주별 집계 계산
+  const shareholderSummary = React.useMemo(() => {
+    const map = new Map<string, { total: number; count: number }>();
+    
+    allSubmissionsForMonth.forEach((sub: any) => {
+      if (sub.shareholders) {
+        sub.shareholders.forEach(({ name, amount }: any) => {
+          const prev = map.get(name) || { total: 0, count: 0 };
+          map.set(name, {
+            total: prev.total + amount,
+            count: prev.count + 1,
+          });
+        });
+      }
+    });
+    
+    return Array.from(map.entries())
+      .map(([name, data]) => ({ name, count: data.count, total: data.total }))
+      .sort((a, b) => b.total - a.total);
+  }, [allSubmissionsForMonth]);
+
 
   const isLoading = branchesLoading || submissionsLoading || !currentMonth;
   
@@ -205,36 +226,41 @@ export default function DashboardPage() {
 
   const handleExportCSV = () => {
     if (!filteredSubmissions || filteredSubmissions.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: '내보내기 실패',
-        description: '내보낼 데이터가 없습니다.',
-      });
+      toast({ variant: 'destructive', title: '다운로드 실패', description: '다운로드할 데이터가 없습니다.' });
       return;
     }
 
     const getSubmittedAt = (sub: Submission) => {
-        const dateToFormat = sub.lockedAt || sub.submittedAt;
-        if (!dateToFormat) return '-';
-        let date;
-        if (typeof dateToFormat === 'string') {
-            date = parseISO(dateToFormat);
-        } else if (dateToFormat && 'toDate' in dateToFormat) {
-            date = (dateToFormat as any).toDate();
-        } else {
-            return '-';
-        }
-        return format(date, 'yyyy-MM-dd HH:mm:ss');
-    }
+      const dateToFormat = sub.lockedAt || sub.submittedAt;
+      if (!dateToFormat) return '-';
+      let date;
+      if (typeof dateToFormat === 'string') {
+        date = parseISO(dateToFormat);
+      } else if (dateToFormat && 'toDate' in dateToFormat) {
+        date = (dateToFormat as any).toDate();
+      } else {
+        return '-';
+      }
+      return format(date, 'yyyy-MM-dd HH:mm:ss');
+    };
 
-    const headers = ['지점명', '제출상태', '마감상태', '최종 제출시각', '제출자', '잠금상태'];
+    const fileTypeList = ['사업자·예비비 계좌 거래내역','급여대장','업무일지','지출내역서','환불 리스트','미수금 관리 내역','정산표'];
+
+    const getDriveLinks = (sub: Submission, ft: string): string => {
+      const cat = (sub.files as any)?.[ft];
+      if (!cat?.files || cat.files.length === 0) return '-';
+      return cat.files.map((f: any) => f.driveUrl || f.storageUrl || '-').join(' | ');
+    };
+
+    const headers = ['지점명','제출상태','마감상태','최종 제출시각','제출자','잠금상태',...fileTypeList];
     const rows = filteredSubmissions.map(sub => [
       `"${sub.branchName}"`,
       `"${sub.status}"`,
       `"${sub.deadlineStatus || '미제출'}"`,
       `"${getSubmittedAt(sub)}"`,
       `"${sub.submitterName || '-'}"`,
-      `"${sub.locked ? '잠김' : '열림'}"`
+      `"${sub.locked ? '잠김' : '열림'}"`,
+      ...fileTypeList.map(ft => `"${getDriveLinks(sub, ft)}"`)
     ]);
 
     const csvContent = "data:text/csv;charset=utf-8,\uFEFF"
@@ -242,17 +268,14 @@ export default function DashboardPage() {
       + rows.map(e => e.join(',')).join('\n');
 
     const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `${currentMonth}_제출현황.csv`);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `${currentMonth}_제출현황.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
-    toast({
-      title: '내보내기 성공',
-      description: '제출 현황이 CSV 파일로 다운로드되었습니다.',
-    });
+    toast({ title: '다운로드 성공', description: '제출 현황이 CSV 파일로 다운로드되었습니다.' });
   };
 
   const handleMissingItemClick = (submissionId: string) => {
@@ -287,6 +310,7 @@ export default function DashboardPage() {
           <TabsList>
             <TabsTrigger value="monthly">월별 현황</TabsTrigger>
             <TabsTrigger value="annual" disabled>연간 현황</TabsTrigger>
+            <TabsTrigger value="shareholders">주주 정산</TabsTrigger>
           </TabsList>
            <div className="flex items-center gap-2">
             <Button asChild variant="outline">
@@ -372,6 +396,33 @@ export default function DashboardPage() {
                 <p>연간 현황 히트맵이 여기에 표시됩니다.</p>
               </CardContent>
             </Card>
+        </TabsContent>
+        <TabsContent value="shareholders" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>주주별 월 정산 현황</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="py-2">주주명</th>
+                    <th className="py-2">지점수</th>
+                    <th className="py-2">월 합계</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shareholderSummary.map(({ name, count, total }) => (
+                    <tr key={name} className="border-b last:border-0">
+                      <td className="py-2">{name}</td>
+                      <td className="py-2 text-muted-foreground">{count}개 지점</td>
+                      <td className="py-2 font-semibold text-primary">{total.toLocaleString()}원</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
       <AlertDialog open={showStartMonthDialog} onOpenChange={setShowStartMonthDialog}>

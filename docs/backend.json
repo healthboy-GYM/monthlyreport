@@ -101,7 +101,7 @@
         "phone": { "type": "string" },
         "sentAt": { "type": "string", "format": "date-time" },
         "month": { "type": "string" },
-        "type": { "type": "string", "enum": ["시작알림", "1차", "2차", "수동"] },
+        "type": { "type": "string", "enum": ["시작알림", "1차", "2차", "수동", "잠금해제", "초기화", "파일삭제"] },
         "messageContent": { "type": "string" }
       },
       "required": ["branchId", "branchName", "sentAt", "month", "type"]

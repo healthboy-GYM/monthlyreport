@@ -3,13 +3,14 @@ import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
-import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles } from '@/lib/types';
+import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles, DEADLINE_DAY } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Loader2, Building, AlertTriangle, User, ArrowLeft, Lock } from 'lucide-react';
+import { Loader2, Building, AlertTriangle, User, ArrowLeft, Lock, FileText } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useFirestore, useCollection, useDoc } from '@/firebase';
+import { useFirestore, useCollection, useDoc, useFirebaseApp } from '@/firebase';
 import { uploadFile, deleteFileFromStorage } from '@/firebase/storage';
 import { collection, doc, updateDoc, serverTimestamp, getDoc, query, orderBy, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useToast } from '@/hooks/use-toast';
 import { getMonthsForSelector } from '@/lib/mock-data';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -29,7 +30,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-export const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
+const fileRequirements: Record<FileType, { type: 'min' | 'exact', value: number, description: string }> = {
   '사업자·예비비 계좌 거래내역': { type: 'min', value: 2, description: '최소 2개' },
   '급여대장': { type: 'exact', value: 3, description: '3개' },
   '업무일지': { type: 'exact', value: 1, description: '1개' },
@@ -62,6 +63,7 @@ const createInitialFilesState = (): SubmissionFiles => {
 
 export default function SubmitPage() {
   const db = useFirestore();
+  const app = useFirebaseApp();
   const { toast } = useToast();
 
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
@@ -207,6 +209,16 @@ export default function SubmitPage() {
     try {
       const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${filename}`;
       await deleteFileFromStorage(filePath);
+      // Drive 파일 삭제
+      if (fileToDelete.driveFileId && app) {
+        try {
+          const fns = getFunctions(app, 'us-central1');
+          const deleteDriveFn = httpsCallable(fns, 'deleteDriveFileByBranch');
+          await deleteDriveFn({ driveFileId: fileToDelete.driveFileId });
+        } catch (driveErr) {
+          console.warn('Drive 파일 삭제 실패:', driveErr);
+        }
+      }
 
       await updateDoc(subDocRef, {
         [`files.${fileType}.files`]: arrayRemove(fileToDelete),
@@ -236,13 +248,19 @@ export default function SubmitPage() {
 
     setIsSubmitting(true);
     setIsConfirmingSubmit(false);
-    
+
     try {
+      const now = new Date();
+      const deadline = new Date(`${month}-${String(DEADLINE_DAY).padStart(2, '0')}T23:59:00+09:00`);
+      const newDeadlineStatus = now <= deadline ? '기한내' : '지각';
       await updateDoc(subDocRef, {
         submittedAt: serverTimestamp(),
         submitterName: submitterName.trim(),
         locked: true,
         lockedAt: serverTimestamp(),
+        status: '완료',
+        deadlineStatus: newDeadlineStatus,
+        driveSyncStatus: 'pending',
       });
       // UI will update via `useDoc` listener and show completion card
     } catch (error) {
@@ -255,7 +273,8 @@ export default function SubmitPage() {
 
   const handleGoBackToBranchSelection = () => {
     setSelectedBranch(null);
-    // State will be reset by the useEffect when selectedBranch becomes null
+    setFiles(createInitialFilesState());
+    setSubmitterName('');
   };
   
   if (branchesLoading || isLoading) {
@@ -270,7 +289,7 @@ export default function SubmitPage() {
   const isLocked = submissionData?.locked === true;
 
   if (submissionData && isLocked) {
-    return <CompletionCard submission={submissionData} onReset={handleGoBackToBranchSelection} />;
+    return <CompletionCard submission={{ ...submissionData, month: submissionData.month || month }} onReset={handleGoBackToBranchSelection} />;
   }
   
   return (

@@ -361,6 +361,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                 <TableHead className="hidden lg:table-cell">제출자</TableHead>
                 <TableHead className="hidden lg:table-cell">최종 제출시각</TableHead>
                 <TableHead className="text-center w-[110px]">잠금 상태</TableHead>
+                <TableHead className="text-center w-[100px]">동기화</TableHead>
                 <TableHead className="text-right">액션</TableHead>
               </TableRow>
             </TableHeader>
@@ -413,6 +414,29 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                                 {sub.locked ? <p>제출이 잠겨 수정할 수 없습니다.</p> : <p>제출이 열려있어 수정 가능합니다.</p>}
                             </TooltipContent>
                         </Tooltip>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {sub.locked && sub.driveSyncStatus ? (
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Badge variant="outline" className={
+                                        sub.driveSyncStatus === 'completed' ? 'border-green-300 text-green-700 bg-green-50' :
+                                        sub.driveSyncStatus === 'failed' ? 'border-red-300 text-red-700 bg-red-50' :
+                                        'border-yellow-300 text-yellow-700 bg-yellow-50'
+                                    }>
+                                        {sub.driveSyncStatus === 'completed' ? '연동완료' : 
+                                         sub.driveSyncStatus === 'failed' ? '연동실패' : '연동중'}
+                                    </Badge>
+                                </TooltipTrigger>
+                                {sub.driveSyncStatus === 'failed' && (
+                                    <TooltipContent>
+                                        <p>드라이브 업로드에 실패했습니다. 잠금을 해제했다가 다시 잠그면 재시도됩니다.</p>
+                                    </TooltipContent>
+                                )}
+                            </Tooltip>
+                        ) : (
+                            <span className="text-xs text-muted-foreground">-</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>

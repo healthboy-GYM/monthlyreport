@@ -42,7 +42,7 @@ export const useCollection = <T extends DocumentData>(
         const documents = querySnapshot.docs.map((doc) => ({
           id: doc.id,
           ...doc.data(),
-        })) as T[];
+        })) as unknown as T[];
         setData(documents);
         setLoading(false);
       },

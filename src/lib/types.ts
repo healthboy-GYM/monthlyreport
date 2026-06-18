@@ -11,6 +11,9 @@ export const fileTypes = [
 ] as const;
 export type FileType = (typeof fileTypes)[number];
 
+// 프론트엔드/백엔드 동기화 상수 (functions/src/index.ts의 DEADLINE_DAY와 일치해야 함)
+export const DEADLINE_DAY = 17; // 매월 17일 23:59:00
+
 export interface UploadedFile {
   filename: string;
   storageUrl: string;
@@ -56,6 +59,7 @@ export interface Submission {
   unlockedBy?: string | null;
   aiSummary?: string;
   aiAnalyzedAt?: Timestamp | string | null;
+  driveSyncStatus?: 'pending' | 'syncing' | 'completed' | 'failed' | null;
 }
 
 export interface Branch {

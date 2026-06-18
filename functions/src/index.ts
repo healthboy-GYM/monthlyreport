@@ -4,6 +4,7 @@ import { https } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onObjectFinalized } from 'firebase-functions/v2/storage';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
@@ -45,7 +46,8 @@ const checkRequirement = (fileType: FileType, count: number): boolean => {
 };
 
 
-const DEADLINE_DAY = 17; // 매월 17일 자정
+// 프론트엔드/백엔드 동기화 상수 (src/lib/types.ts의 DEADLINE_DAY와 값 변경 시 양쪽 같이 수정해야 함)
+const DEADLINE_DAY = 17; // 매월 17일 23:59:00
 
 function getDriveFolder(fileType: string): 'accounting' | 'worklog' {
   return fileType === '업무일지' ? 'worklog' : 'accounting';
@@ -129,7 +131,7 @@ function calcDeadlineStatus(
   month: string // "2026-04"
 ): { deadlineStatus: string; daysOverdue: number } {
   const [year, mon] = month.split('-').map(Number);
-  const deadline = new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`);
+  const deadline = new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T23:59:00+09:00`);
   const now = lastUploadAt;
 
   if (status === '미제출') {
@@ -158,10 +160,11 @@ function getPathFromStorageUrl(url: string): string {
     return decodeURIComponent(path);
 }
 
-export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
+export const processSubmissionOnComplete = onDocumentUpdated(
   {
-    memory: '512MiB',
-    timeoutSeconds: 120,
+    document: 'submissions/{month}/data/{branchId}',
+    memory: '1GiB',
+    timeoutSeconds: 540,
     secrets: [
       'GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY',
       'GOOGLE_DRIVE_ROOT_FOLDER_ID',
@@ -170,164 +173,192 @@ export const syncFileToGoogleDrive = functions.storage.onObjectFinalized(
     ],
   },
   async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    
+    if (!before || !after) return;
+    
+    // 최종 제출(잠금) 상태로 변할 때, 또는 관리자가 명시적으로 재시도를 요청(pending)할 때만 동작
+    const isLockedTransition = !before.locked && after.locked;
+    const isPendingRetry = before.driveSyncStatus !== 'pending' && after.driveSyncStatus === 'pending';
+
+    if (!isLockedTransition && !isPendingRetry) {
+        return;
+    }
+
+    const month = event.params.month;
+    const branchId = event.params.branchId;
+    const branchName = after.branchName;
+    
+    const filesData = after.files as SubmissionFiles;
+
+    // 동기화 시작 표시
+    await event.data?.after.ref.update({ driveSyncStatus: 'syncing' });
+
+    try {
+        const drive = await getDriveClient();
+        const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!;
+        const [yearStr] = month.split('-');
+        
+        const yearFolderId = await getOrCreateFolder(drive, yearStr, rootFolderId);
+        if (!yearFolderId) throw new Error("연도 폴더 생성 실패");
+        const monthFolderId = await getOrCreateFolder(drive, month, yearFolderId);
+        if (!monthFolderId) throw new Error("월 폴더 생성 실패");
+
+        let hasUpdates = false;
+        const grantedTypeFolderIds = new Set<string>();
+
+        for (const fileType of fileTypes) {
+           const category = filesData[fileType as FileType];
+           if (!category || !Array.isArray(category.files)) continue;
+
+           for (let i = 0; i < category.files.length; i++) {
+              const file = category.files[i];
+              
+              // 멱등성: 이미 올라간 파일은 건너뜀
+              if (file.driveFileId) continue;
+              
+              const folderType = getDriveFolder(fileType);
+              const folderName = folderType === 'accounting' ? '회계자료' : '업무일지';
+              const typeFolderId = await getOrCreateFolder(drive, folderName, monthFolderId);
+              if (!typeFolderId) continue;
+
+              // 열람 권한 부여 (담당자 이메일, 폴더당 1회만 호출되도록 캐싱 적용)
+              if (!grantedTypeFolderIds.has(typeFolderId)) {
+                  const targetEmails = folderType === 'accounting' 
+                    ? (process.env.GOOGLE_DRIVE_ACCOUNTING_EMAILS || '').split(',') 
+                    : (process.env.GOOGLE_DRIVE_WORKLOG_EMAILS || '').split(',');
+                  await grantViewerAccess(drive, typeFolderId, targetEmails);
+                  grantedTypeFolderIds.add(typeFolderId);
+              }
+
+              const branchFolderId = await getOrCreateFolder(drive, branchName, typeFolderId);
+              if (!branchFolderId) continue;
+              
+              const fileTypeFolderId = await getOrCreateFolder(drive, fileType, branchFolderId);
+              if (!fileTypeFolderId) continue;
+              
+              const targetFilename = file.filename;
+              
+              // 동명 파일 삭제 로직 (기존 예외 경로 대비 안전망 - 복원된 fileTypeFolderId 대상)
+              const existingFiles = await drive.files.list({
+                supportsAllDrives: true,
+                includeItemsFromAllDrives: true,
+                q: `name='${targetFilename.replace(/'/g, "\\'")}' and '${fileTypeFolderId}' in parents and trashed=false`,
+                fields: 'files(id)',
+              });
+              for (const f of existingFiles.data.files || []) {
+                if (f.id) await drive.files.delete({ supportsAllDrives: true, fileId: f.id });
+              }
+
+              // 파일 다운로드 및 업로드
+              const filePath = `submissions/${month}/${branchId}/${fileType}/${file.filename}`;
+              const bucket = storage.bucket();
+              
+              const [fileBuffer] = await bucket.file(filePath).download();
+              const stream = Readable.from(fileBuffer);
+              
+              const [metadata] = await bucket.file(filePath).getMetadata();
+              const contentType = metadata.contentType || 'application/octet-stream';
+
+              const uploaded = await drive.files.create({
+                supportsAllDrives: true,
+                requestBody: {
+                    name: targetFilename,
+                    parents: [fileTypeFolderId],
+                },
+                media: {
+                    mimeType: contentType,
+                    body: stream,
+                },
+                fields: 'id, webViewLink',
+              });
+              
+              category.files[i].driveFileId = uploaded.data.id!;
+              category.files[i].driveUrl = uploaded.data.webViewLink!;
+              hasUpdates = true;
+              console.log(`Drive 업로드 완료: ${uploaded.data.webViewLink!}`);
+           }
+        }
+
+        // 성공 시 완료 처리
+        const updateData: any = { driveSyncStatus: 'completed' };
+        if (hasUpdates) {
+           updateData.files = filesData;
+        }
+        await event.data?.after.ref.update(updateData);
+        await updateMonthlyStats(month);
+
+    } catch (error) {
+        console.error("processSubmissionOnComplete Error:", error);
+        // 실패 시 failed 로 표시하여 관리자가 알 수 있게 함
+        await event.data?.after.ref.update({ driveSyncStatus: 'failed' });
+        await updateMonthlyStats(month);
+    }
+  }
+);
+
+export const parseSettlementSheet = onObjectFinalized(
+  {
+    region: 'us-central1',
+    secrets: ['GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY'],
+  },
+  async (event) => {
     const filePath = event.data.name;
     if (!filePath) return;
 
-    const parts = filePath.split('/');
-    if (parts.length < 5 || parts[0] !== 'submissions') {
-      console.log(`처리 대상 아님 (경로 구조 오류): ${filePath}`);
-      return;
-    }
-    
-    // 경로 구조: submissions/{month}/{branchId}/{fileType}/{indexedFilename}
-    const [, month, branchId, fileType, indexedFilename] = parts;
-    
-    if (!fileTypes.includes(fileType as FileType)) {
-      console.log(`알 수 없는 파일 종류: ${fileType}`);
-      return;
-    }
+    // 정산표 파일만 처리
+    if (!filePath.includes('/정산표/')) return;
 
-    console.log(`처리 시작: ${month} / ${branchId} / ${fileType} / ${indexedFilename}`);
+    const pathParts = filePath.split('/');
+    // submissions/{month}/data/{branchId}/정산표/{filename}
+    if (pathParts.length < 4) return;
 
-    let branchName: string;
+    const month = pathParts[1];
+    const branchId = pathParts[2];
+
     try {
-        const branchDoc = await db.collection('branches').doc(branchId).get();
-        if (!branchDoc.exists) {
-            console.error(`지점 없음: ${branchId}`);
-            return;
+      const bucket = admin.storage().bucket();
+      const [fileBuffer] = await bucket.file(filePath).download();
+
+      const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
+      const sheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+
+      // K~M 병합된 주주명(K열)과 N열 금액 읽기 (14행부터, 13행은 헤더)
+      const shareholders: { name: string; amount: number }[] = [];
+      let row = 14;
+
+      while (row <= 30) {
+        const nameCell = sheet[`K${row}`] || sheet[`L${row}`];
+        const amountCell = sheet[`N${row}`];
+
+        if (!nameCell || !nameCell.v) break;
+
+        const name = String(nameCell.v).trim();
+        const amount = amountCell ? Number(amountCell.v) || 0 : 0;
+
+        if (name) {
+          shareholders.push({ name, amount });
         }
-        branchName = branchDoc.data()!.name as string;
-    } catch (error: any) {
-        console.error(`Firestore에서 지점 정보 조회 실패. 서비스 계정에 'Cloud Datastore 사용자' 역할이 필요합니다.`, error.message);
-        throw new functions.https.HttpsError('permission-denied', 'Failed to read branch info from Firestore.');
+        row++;
+      }
+
+      if (shareholders.length === 0) return;
+
+      // Firestore에 저장
+      const subDocRef = admin.firestore()
+        .collection('submissions')
+        .doc(month)
+        .collection('data')
+        .doc(branchId);
+
+      await subDocRef.update({ shareholders });
+
+      console.log(`주주 데이터 저장 완료: ${branchId} / ${month} / ${shareholders.length}명`);
+    } catch (error) {
+      console.error('정산표 파싱 오류:', error);
     }
-
-    const submissionRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
-    const submissionSnap = await submissionRef.get();
-    if (submissionSnap.exists && submissionSnap.data()?.locked) {
-      console.log(`[잠금] ${branchName} (${month}) 제출이 잠겨있어 파일 동기화를 건너뜁니다.`);
-      return;
-    }
-
-    const bucket = storage.bucket(event.data.bucket);
-    const file = bucket.file(filePath);
-    const [fileBuffer] = await file.download();
-
-    const drive = await getDriveClient();
-    const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID!;
-
-    const [yearStr] = month.split('-');
-    const yearFolderId = await getOrCreateFolder(drive, yearStr, rootFolderId);
-    if (!yearFolderId) return;
-    const monthFolderId = await getOrCreateFolder(drive, month, yearFolderId);
-    if (!monthFolderId) return;
-
-    const folderType = getDriveFolder(fileType);
-    const folderName = folderType === 'accounting' ? '회계자료' : '업무일지';
-    const typeFolderId = await getOrCreateFolder(drive, folderName, monthFolderId);
-    if (!typeFolderId) return;
-
-    const accountingEmails = (process.env.GOOGLE_DRIVE_ACCOUNTING_EMAILS || '').split(',');
-    const worklogEmails = (process.env.GOOGLE_DRIVE_WORKLOG_EMAILS || '').split(',');
-    const targetEmails = folderType === 'accounting' ? accountingEmails : worklogEmails;
-    await grantViewerAccess(drive, typeFolderId, targetEmails);
-
-    const branchFolderId = await getOrCreateFolder(drive, branchName, typeFolderId);
-    if (!branchFolderId) {
-        console.error(`지점 폴더 생성 실패: ${branchName}`);
-        return;
-    }
-    
-    const cleanFilename = indexedFilename.substring(indexedFilename.indexOf('_') + 1);
-
-    const existingFiles = await drive.files.list({
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
-      q: `name='${cleanFilename.replace(/'/g, "\\'")}' and '${branchFolderId}' in parents and trashed=false`,
-      fields: 'files(id)',
-    });
-    for (const f of existingFiles.data.files || []) {
-      await drive.files.delete({ supportsAllDrives: true, fileId: f.id });
-    }
-
-    const contentType = event.data.contentType || 'application/octet-stream';
-    const stream = Readable.from(fileBuffer);
-
-    const uploaded = await drive.files.create({
-      supportsAllDrives: true,
-      requestBody: {
-        name: cleanFilename,
-        parents: [branchFolderId],
-      },
-      media: {
-        mimeType: contentType,
-        body: stream,
-      },
-      fields: 'id, webViewLink',
-    });
-
-    const driveFileId = uploaded.data.id!;
-    const driveUrl = uploaded.data.webViewLink!;
-    console.log(`Drive 업로드 완료: ${driveUrl}`);
-    
-    const now = new Date();
-
-    await db.runTransaction(async (transaction) => {
-        const submissionDoc = await transaction.get(submissionRef);
-        if (!submissionDoc.exists) {
-            console.error(`제출 문서 없음: ${month}/${branchId}`);
-            return;
-        }
-
-        const submissionData = submissionDoc.data()!;
-        const filesData = submissionData.files as SubmissionFiles;
-        const category = filesData[fileType as FileType];
-        
-        if (!category || !Array.isArray(category.files)) {
-            console.error(`File category '${fileType}' 또는 files 배열이 문서에 없습니다.`);
-            return;
-        }
-
-        const fileIndex = category.files.findIndex(f => f.filename === indexedFilename);
-        
-        if (fileIndex === -1) {
-            console.warn(`Firestore에서 filename이 '${indexedFilename}'인 파일을 찾지 못했습니다. 경로: '${filePath}'.`);
-            return;
-        }
-
-        const updatedFile: UploadedFile = {
-            ...category.files[fileIndex],
-            driveFileId,
-            driveUrl,
-        };
-        category.files[fileIndex] = updatedFile;
-        category.isComplete = checkRequirement(fileType as FileType, category.files.length);
-
-        const allComplete = fileTypes.every(t => filesData[t]?.isComplete);
-        const someComplete = fileTypes.some(t => filesData[t]?.isComplete);
-
-        const newStatus = allComplete ? '완료' : someComplete ? '부분제출' : '미제출';
-        
-        const { deadlineStatus, daysOverdue } = calcDeadlineStatus(newStatus, now, month);
-
-        let submittedAt = submissionData.submittedAt || null;
-        if (newStatus === '완료' && !submittedAt) {
-            submittedAt = admin.firestore.Timestamp.fromDate(now);
-        }
-
-        transaction.update(submissionRef, {
-            files: filesData,
-            status: newStatus,
-            deadlineStatus,
-            daysOverdue,
-            lastUploadAt: admin.firestore.Timestamp.fromDate(now),
-            submittedAt,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
-    });
-
-    await updateMonthlyStats(month);
-    console.log(`완료: ${branchName} / ${fileType}`);
   }
 );
 
@@ -387,7 +418,7 @@ async function updateMonthlyStats(month: string): Promise<void> {
 
   const [year, mon] = month.split('-').map(Number);
   const deadline = admin.firestore.Timestamp.fromDate(
-    new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
+    new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T23:59:00+09:00`)
   );
 
   // 4. Set the new stats.
@@ -476,7 +507,7 @@ export const startMonthlySubmission = https.onCall(
       
       const [year, mon] = month.split('-').map(Number);
       const deadline = admin.firestore.Timestamp.fromDate(
-        new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T00:00:00+09:00`)
+        new Date(`${year}-${String(mon).padStart(2,'0')}-${DEADLINE_DAY}T23:59:00+09:00`)
       );
 
       if (newBranchIds.length > 0 && !submissionsSnap.empty) {
@@ -641,6 +672,7 @@ export const analyzeSubmission = https.onCall(
     }
   }
 );
+
 
 
 // --- Notification Functions ---
@@ -1519,3 +1551,83 @@ export const deleteSubmissionFile = https.onCall({
 
     return { success: true };
 });
+
+
+export const deleteDriveFileByBranch = https.onCall(
+  { secrets: ['GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY'] },
+  async (request) => {
+    const { driveFileId } = request.data;
+    if (!driveFileId) return { success: false };
+    try {
+      const drive = await getDriveClient();
+      await drive.files.delete({ fileId: driveFileId, supportsAllDrives: true });
+      console.log(`Drive 파일 삭제 완료: ${driveFileId}`);
+      return { success: true };
+    } catch (e: any) {
+      console.warn(`Drive 파일 삭제 실패: ${driveFileId}`, e.message);
+      return { success: false };
+    }
+  }
+);
+
+export const updateSubmissionStatus = onDocumentUpdated(
+  {
+    document: 'submissions/{month}/data/{branchId}',
+  },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+
+    if (!before || !after) return;
+
+    // files 맵이 변경되었는지 깊은 비교
+    if (JSON.stringify(before.files) === JSON.stringify(after.files)) {
+      return;
+    }
+
+    const filesData = after.files as SubmissionFiles;
+    const now = new Date();
+    const month = event.params.month;
+
+    // files 맵을 통째로 덮어쓰면 동시 업로드와 경쟁 시 파일이 유실될 수 있으므로,
+    // 변경된 필드만 dot-path로 갱신한다. (deleteSubmissionFile 등 기존 패턴과 동일)
+    const fieldUpdates: { [key: string]: any } = {};
+    let allComplete = true;
+    let someComplete = false;
+
+    for (const fileType of fileTypes) {
+      const category = filesData[fileType as FileType];
+      if (!category) {
+        allComplete = false;
+        continue;
+      }
+      const isComplete = checkRequirement(fileType as FileType, category.files ? category.files.length : 0);
+      if (category.isComplete !== isComplete) {
+        fieldUpdates[`files.${fileType}.isComplete`] = isComplete;
+      }
+      if (isComplete) {
+        someComplete = true;
+      } else {
+        allComplete = false;
+      }
+    }
+
+    const calculatedStatus = allComplete ? '완료' : someComplete ? '부분제출' : '미제출';
+    // 파일이 지워져 '완료' -> '부분제출'로 강등되거나, 새 파일을 올려 '완료'가 될 때만 재계산된다.
+    const { deadlineStatus, daysOverdue } = calcDeadlineStatus(calculatedStatus, now, month);
+
+    if (after.status !== calculatedStatus) fieldUpdates.status = calculatedStatus;
+    if (after.deadlineStatus !== deadlineStatus) fieldUpdates.deadlineStatus = deadlineStatus;
+    if (after.daysOverdue !== daysOverdue) fieldUpdates.daysOverdue = daysOverdue;
+    if (calculatedStatus === '완료' && !after.submittedAt) {
+      fieldUpdates.submittedAt = admin.firestore.Timestamp.fromDate(now);
+    }
+
+    if (Object.keys(fieldUpdates).length > 0) {
+      fieldUpdates.updatedAt = admin.firestore.FieldValue.serverTimestamp();
+      await event.data?.after.ref.update(fieldUpdates);
+      await updateMonthlyStats(month);
+    }
+  }
+);
+

@@ -10,3 +10,23 @@ runConfig:
     # The VPC connector must be created in the 'asia-northeast3' region.
     connector: 'projects/healthboy-branches/locations/us-central1/connectors/hbportal-connector-us'
     egress: ALL_TRAFFIC # Forces all outbound traffic through the VPC connector
+
+env:
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: "AIzaSyBOA5muHI8TzOHjQVX44B86bYGHBG-J7Jo"
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: "healthboy-branches.firebaseapp.com"
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: "healthboy-branches"
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: "healthboy-branches.firebasestorage.app"
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: "415798760398"
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: "1:415798760398:web:e547098de0a7769619519f"
+  - variable: NEXT_PUBLIC_SUBMIT_URL
+    value: "https://hbportal.web.app/submit"
+  - variable: NEXT_PUBLIC_DASHBOARD_URL
+    value: "https://hbportal.web.app/dashboard"
+  - variable: NEXT_PUBLIC_GUIDE_URL
+    value: "https://trail-beechnut-e01.notion.site/TODO-15868cb86385807ab340de22ad513858"

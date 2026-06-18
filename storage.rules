@@ -1,0 +1,25 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Submission files: Allow anyone to read, write, and delete.
+    // This is required for the unauthenticated submit page to work.
+    // - write: For uploading files.
+    // - read: For getDownloadURL() to succeed after upload.
+    // - delete: For users to be able to remove files they just uploaded.
+    // WARNING: This is insecure as anyone with the path can modify files.
+    match /submissions/{allPaths=**} {
+      allow read, write, delete: if true;
+    }
+
+    // Template files for download on submit page
+    match /templates/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Deny all other access by default.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -18,13 +18,10 @@ function createMockBranches(): Branch[] {
     const name = branchNames[i];
     branches.push({
       id: `branch-${i + 1}`,
-      uid: `mock-uid-${i+1}`,
       name,
-      email: `${name.replace('점','').toLowerCase()}@healthboy.com`,
       phone: `010-1234-${String(5678 + i).padStart(4, '0')}`,
       region: getRandomItem(regions),
-      role: "branch",
-      aliases: name.replace('본점', '').replace('입구', '').replace('점', ''),
+      active: true,
       createdAt: new Date().toISOString(),
     });
   }
@@ -75,14 +72,12 @@ export function createMockSubmissions(month: string, branches: Branch[]): Submis
 
     submissions.push({
       id: `sub-${branch.id}-${month}`,
-      branchId: branch.id,
       branchName: branch.name,
       status,
       submittedAt: status === "완료" ? new Date().toISOString() : null,
       updatedAt: new Date().toISOString(),
       files,
       month: month,
-      userId: branch.uid,
     });
   });
 
@@ -93,6 +88,7 @@ export function createMockSubmissions(month: string, branches: Branch[]): Submis
 export const getMonthsForSelector = () => {
     const months = [];
     let date = new Date();
+    date.setDate(1); // Set to the 1st of the month to avoid date overflow issues
     for(let i=0; i<6; i++) {
         months.push({
             value: format(date, 'yyyy-MM'),

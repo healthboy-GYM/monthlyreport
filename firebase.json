@@ -15,5 +15,28 @@
         "npm --prefix \"$RESOURCE_DIR\" run build"
       ]
     }
+  ],
+  "storage": [
+    {
+      "bucket": "healthboy-branches.firebasestorage.app",
+      "rules": "storage.rules"
+    }
+  ],
+  "apphosting": [
+    {
+      "backendId": "studio",
+      "rootDir": "."
+    },
+    {
+      "backendId": "studio",
+      "rootDir": "/",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "functions"
+      ]
+    }
   ]
 }

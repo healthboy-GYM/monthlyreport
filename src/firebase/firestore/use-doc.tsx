@@ -27,6 +27,7 @@ export const useDoc = <T extends DocumentData>(
 
   useEffect(() => {
     if (!ref || !db) {
+      setData(null);
       setLoading(false);
       return;
     }
@@ -36,7 +37,7 @@ export const useDoc = <T extends DocumentData>(
       ref,
       (docSnapshot) => {
         if (docSnapshot.exists()) {
-          setData({ id: docSnapshot.id, ...docSnapshot.data() } as T);
+          setData({ id: docSnapshot.id, ...docSnapshot.data() } as unknown as T);
         } else {
           setData(null);
         }
