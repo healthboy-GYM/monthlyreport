@@ -49,6 +49,17 @@ const checkRequirement = (fileType: FileType, count: number): boolean => {
   return count === req.value;
 };
 
+// 파일명에 지점명이 없으면 확장자 앞에 지점명을 덧붙인다 (경로에 안전한 문자만 사용)
+const appendBranchName = (filename: string, branchName: string): string => {
+  const normalize = (s: string) => s.replace(/\s+/g, '');
+  const safeBranch = branchName.replace(/[/\\:*?"<>|]/g, '').trim();
+  if (!safeBranch || normalize(filename).includes(normalize(safeBranch))) return filename;
+  const dot = filename.lastIndexOf('.');
+  return dot > 0
+    ? `${filename.slice(0, dot)}_${safeBranch}${filename.slice(dot)}`
+    : `${filename}_${safeBranch}`;
+};
+
 const createInitialFilesState = (): SubmissionFiles => {
   const initialState: SubmissionFiles = {};
   fileTypes.forEach(type => {
@@ -164,7 +175,8 @@ export default function SubmitPage() {
     for (let i = 0; i < newFiles.length; i++) {
         const file = newFiles[i];
         const index = maxIndex + 1 + i;
-        const indexedFilename = `${index}_${file.name}`;
+        const storedBaseName = appendBranchName(file.name, selectedBranch.name);
+        const indexedFilename = `${index}_${storedBaseName}`;
         const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${indexedFilename}`;
         
         try {
