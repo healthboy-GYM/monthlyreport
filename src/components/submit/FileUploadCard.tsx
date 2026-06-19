@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { FileCategory, FileType, UploadedFile } from '@/lib/types';
-import { UploadCloud, FileText, Loader2, Check, X, Trash2, Lock, Download } from 'lucide-react';
+import { FileCategory, FileType, UploadedFile, fileNameMatchesKeyword, fileNameRecommendText } from '@/lib/types';
+import { UploadCloud, FileText, Loader2, Check, X, Trash2, Lock, Download, AlertTriangle } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import {
@@ -18,6 +18,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 interface FileUploadCardProps {
   fileType: FileType;
   description: string;
+  guidance?: string[];
   fileNumber: number;
   categoryData?: FileCategory;
   requirement: { type: 'min' | 'exact', value: number, description: string };
@@ -41,7 +42,7 @@ const formFiles: Record<string, { name: string; path: string; downloadName: stri
 };
 
 
-export function FileUploadCard({ fileType, description, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename, isLocked }: FileUploadCardProps) {
+export function FileUploadCard({ fileType, description, guidance, fileNumber, categoryData, requirement, onFileUpload, onFileDelete, deletingFilename, isLocked }: FileUploadCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,18 +159,38 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                 </AlertDescription>
             </Alert>
           )}
+          {guidance && guidance.length > 0 && (
+            <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 p-3 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200">
+              <p className="font-semibold flex items-center gap-1.5 mb-1.5 text-sm">📌 첨부 안내</p>
+              <ul className="list-disc list-inside space-y-1 text-[13px] leading-relaxed">
+                {guidance.map((g, i) => (
+                  <li key={i}>{g}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="space-y-3">
             {fileCount > 0 && categoryData?.files && (
               <div className="space-y-2">
-                {categoryData.files.map((file, i) => (
-                  <div key={i} className="flex items-center justify-between p-2.5 rounded-md bg-muted/70 border">
+                {categoryData.files.map((file, i) => {
+                  const nameOk = fileNameMatchesKeyword(fileType, file.filename);
+                  return (
+                  <div key={i} className={cn("flex items-center justify-between p-2.5 rounded-md border", nameOk ? "bg-muted/70" : "bg-amber-50 border-amber-300 dark:bg-amber-950/30 dark:border-amber-900/50")}>
                     <div className="flex items-center gap-3 overflow-hidden">
-                      <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
+                      {nameOk
+                        ? <FileText className="h-5 w-5 text-muted-foreground flex-shrink-0" />
+                        : <AlertTriangle className="h-5 w-5 text-amber-500 flex-shrink-0" />}
                       <div className="flex flex-col overflow-hidden">
                         <span className="font-medium text-sm truncate" title={file.filename}>{file.filename}</span>
-                        <span className="text-xs text-muted-foreground">
-                            {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : (file.uploadedAt as any).toDate(), 'yyyy-MM-dd HH:mm') : ''}
-                        </span>
+                        {nameOk ? (
+                          <span className="text-xs text-muted-foreground">
+                              {file.uploadedAt ? format(typeof file.uploadedAt === 'string' ? parseISO(file.uploadedAt) : (file.uploadedAt as any).toDate(), 'yyyy-MM-dd HH:mm') : ''}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-amber-600 dark:text-amber-400">
+                            {fileNameRecommendText(fileType)}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <Button
@@ -190,7 +211,8 @@ export function FileUploadCard({ fileType, description, fileNumber, categoryData
                       )}
                     </Button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
             

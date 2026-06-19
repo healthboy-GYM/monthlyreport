@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { SummaryCard } from '@/components/submit/SummaryCard';
 import { FileUploadCard } from '@/components/submit/FileUploadCard';
-import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles, DEADLINE_DAY } from '@/lib/types';
+import { fileTypes, FileType, UploadedFile, Submission, Branch, SubmissionFiles, DEADLINE_DAY, fileNameMatchesKeyword, fileNameRecommendText } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Loader2, Building, AlertTriangle, User, ArrowLeft, Lock, FileText } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -144,9 +144,26 @@ export default function SubmitPage() {
         return;
     }
 
-    for (const file of newFiles) {
-        const currentFilesForType = files[fileType]?.files || [];
-        const index = currentFilesForType.length;
+    // 소프트 경고: 파일명에 권장 키워드가 없으면 안내만 하고 업로드는 그대로 진행
+    const unmatched = newFiles.filter((f) => !fileNameMatchesKeyword(fileType, f.name)).map((f) => f.name);
+    if (unmatched.length > 0) {
+        toast({
+            title: '⚠️ 파일명 확인 권장',
+            description: `${fileNameRecommendText(fileType)}. (${unmatched.join(', ')} 파일은 그대로 첨부되었습니다)`,
+        });
+    }
+
+    // 한 번에 여러 파일을 선택해도 index가 겹치지 않도록, 기존 파일들의 최대 index를 기준으로 순번 부여
+    // (배열 길이를 쓰면 다중 선택 시 stale state로 같은 index가 중복되어 Storage 경로가 덮어써질 수 있음)
+    const existingForType = files[fileType]?.files || [];
+    const maxIndex = existingForType.reduce((m, f) => {
+        const n = parseInt(f.filename.split('_')[0], 10);
+        return Number.isNaN(n) ? m : Math.max(m, n);
+    }, -1);
+
+    for (let i = 0; i < newFiles.length; i++) {
+        const file = newFiles[i];
+        const index = maxIndex + 1 + i;
         const indexedFilename = `${index}_${file.name}`;
         const filePath = `submissions/${month}/${selectedBranch.id}/${fileType}/${indexedFilename}`;
         
@@ -404,6 +421,7 @@ export default function SubmitPage() {
                   key={type}
                   fileType={type}
                   description={fileDescriptions[type]}
+                  guidance={fileGuidance[type]}
                   fileNumber={index + 1}
                   categoryData={files[type]}
                   requirement={fileRequirements[type]}
@@ -462,4 +480,34 @@ const fileDescriptions: Record<FileType, string> = {
   '환불 리스트': '당월 환불 처리 내역',
   '미수금 관리 내역': 'PT, FC 미수금 누적 관리',
   '정산표': '월별 최종 정산 내역',
+};
+
+// 각 항목별 첨부 안내 문구 (파일명 규칙 등)
+const fileGuidance: Record<FileType, string[]> = {
+  '사업자·예비비 계좌 거래내역': [
+    '개인지점: 사업자 계좌 + 세금 예비비 계좌 + 예비비 계좌 거래내역',
+    '법인지점: 사업자 계좌 + 세금 예비비 계좌 거래내역',
+    '모든 계좌 거래 내역은 정산기간 기준으로 첨부해 주세요.',
+    '사업자 계좌에는 정산 당일 주주 정산금 이체 내역이 포함되어 있어야 합니다.',
+    "각 계좌 거래내역을 별도 파일로 올리고, 파일명에 '사업자 계좌' / '세금 예비비 계좌' / '예비비 계좌'를 각각 포함해 주세요. (개인지점 3개 / 법인지점 2개)",
+  ],
+  '급여대장': [
+    '개인 페이롤의 경우 폴더를 첨부하는 방식이 아닌, 알집으로 묶어 zip 파일로 첨부해 주세요.',
+    "3개 파일을 각각 '급여리스트' / '총페이롤' / '개인 페이롤' 이름으로 나누어 첨부해 주세요.",
+  ],
+  '업무일지': [
+    "파일명에 반드시 '업무일지' 단어를 포함해 주세요.",
+  ],
+  '지출내역서': [
+    "파일명에 반드시 '지출내역서' 단어를 포함해 주세요.",
+  ],
+  '환불 리스트': [
+    "파일명에 반드시 '환불리스트' 단어를 포함해 주세요.",
+  ],
+  '미수금 관리 내역': [
+    "파일명에 반드시 '미수금 관리 내역' 단어를 포함해 주세요.",
+  ],
+  '정산표': [
+    "파일명에 반드시 '정산표' 단어를 포함해 주세요.",
+  ],
 };

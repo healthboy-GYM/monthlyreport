@@ -14,6 +14,46 @@ export type FileType = (typeof fileTypes)[number];
 // 프론트엔드/백엔드 동기화 상수 (functions/src/index.ts의 DEADLINE_DAY와 일치해야 함)
 export const DEADLINE_DAY = 17; // 매월 17일 23:59:00
 
+// 항목별 파일명 권장 키워드 (소프트 경고용). 파일명에 아래 단어 중 하나라도 포함되면 통과.
+export const fileNameKeywords: Record<FileType, string[]> = {
+  '사업자·예비비 계좌 거래내역': ['사업자', '세금', '예비비'],
+  '급여대장': ['급여', '페이롤'],
+  '업무일지': ['업무'],
+  '지출내역서': ['지출'],
+  '환불 리스트': ['환불'],
+  '미수금 관리 내역': ['미수금'],
+  '정산표': ['정산'],
+};
+
+// 파일명이 해당 항목의 권장 키워드를 포함하는지 검사 (공백 제거 후 부분일치)
+export function fileNameMatchesKeyword(fileType: FileType, filename: string): boolean {
+  const keywords = fileNameKeywords[fileType];
+  if (!keywords || keywords.length === 0) return true;
+  const normalized = filename.replace(/\s+/g, '');
+  return keywords.some((k) => normalized.includes(k.replace(/\s+/g, '')));
+}
+
+// 사용자에게 안내할 권장 파일명(전체 단어). 검증 키워드는 짧지만, 안내는 전체 단어로 보여준다.
+export const fileNameRecommendation: Record<FileType, string[]> = {
+  '사업자·예비비 계좌 거래내역': ['사업자 계좌', '세금 예비비 계좌', '예비비 계좌'],
+  '급여대장': ['급여리스트', '총페이롤', '개인 페이롤'],
+  '업무일지': ['업무일지'],
+  '지출내역서': ['지출내역서'],
+  '환불 리스트': ['환불리스트'],
+  '미수금 관리 내역': ['미수금 관리 내역'],
+  '정산표': ['정산표'],
+};
+
+// 권장 파일명 안내 문구 생성 (예: "파일명에 '업무일지' 단어를 포함해 주세요")
+export function fileNameRecommendText(fileType: FileType): string {
+  const terms = fileNameRecommendation[fileType] || [];
+  if (terms.length === 0) return '';
+  const list = terms.map((t) => `'${t}'`).join(' / ');
+  return terms.length === 1
+    ? `파일명에 ${list} 단어를 포함해 주세요`
+    : `각 파일을 별도로 올리고, 파일명에 다음을 각각 포함해 주세요: ${list}`;
+}
+
 export interface UploadedFile {
   filename: string;
   storageUrl: string;
