@@ -1,0 +1,509 @@
+/**
+ * 지점 제출 엑셀 파서 (지출내역서 / 환불리스트 / 미수금 관리 내역 / 정산표)
+ *
+ * 목적: 본사 담당자가 80개 지점 파일을 전수 열람하지 않고, 집계값과 경고만 보고
+ *       이상 지점만 확인할 수 있게 한다.
+ *
+ * 주의: 양식(셀 위치)이 바뀌면 파싱이 깨진다. 셀 좌표는 상단 상수에 모아둔다.
+ */
+import * as XLSX from 'xlsx';
+
+const MAX_SCAN = 3000;   // 시트 dim이 100만 행이어도 여기까지만 훑는다
+const BLANK_STOP = 40;   // 연속 빈 줄 N개면 데이터 끝으로 간주
+
+export type Severity = '오류' | '주의';
+export interface ParseWarning {
+  file: string;
+  type: string;
+  message: string;
+  severity: Severity;
+}
+export interface ParseResult {
+  data: any;
+  warnings: ParseWarning[];
+}
+
+// ---------- 셀 유틸 ----------
+function cellVal(ws: any, addr: string): any {
+  const c = ws?.[addr];
+  return c === undefined || c === null ? null : c.v;
+}
+function num(v: any): number {
+  if (v === null || v === undefined) return 0;
+  if (typeof v === 'number') return isNaN(v) ? 0 : v;
+  const n = parseFloat(String(v).replace(/,/g, '').trim());
+  return isNaN(n) ? 0 : n;
+}
+function txt(v: any): string {
+  if (v === null || v === undefined) return '';
+  return String(v).trim();
+}
+const N = (ws: any, addr: string) => num(cellVal(ws, addr));
+const T = (ws: any, addr: string) => txt(cellVal(ws, addr));
+
+function pickSheet(wb: XLSX.WorkBook, preferred: string): any {
+  if (wb.SheetNames.includes(preferred)) return wb.Sheets[preferred];
+  return wb.Sheets[wb.SheetNames[0]];
+}
+
+// ---------- 라벨 탐색 유틸 (고정 좌표 대신 라벨을 찾아 값을 읽는다) ----------
+const SCAN_ROWS = 200;
+const SCAN_COLS = 40;
+
+function bounds(ws: any): { maxRow: number; maxCol: number } {
+  const ref = ws?.['!ref'];
+  if (!ref) return { maxRow: 0, maxCol: 0 };
+  const rg = XLSX.utils.decode_range(ref);
+  return {
+    maxRow: Math.min(rg.e.r + 1, SCAN_ROWS),
+    maxCol: Math.min(rg.e.c + 1, SCAN_COLS),
+  };
+}
+/** 1-based (row, col) 셀 값 */
+function at(ws: any, r: number, c: number): any {
+  const v = ws?.[XLSX.utils.encode_cell({ r: r - 1, c: c - 1 })]?.v;
+  return v === undefined ? null : v;
+}
+const squash = (s: any) => String(s ?? '').replace(/\s+/g, '');
+
+/** 조건에 맞는 라벨 셀 위치를 찾는다 */
+function findLabel(ws: any, maxRow: number, maxCol: number, test: (t: string) => boolean) {
+  for (let r = 1; r <= maxRow; r++) {
+    for (let c = 1; c <= maxCol; c++) {
+      const v = at(ws, r, c);
+      if (typeof v === 'string' && v.trim() && test(squash(v))) return { r, c };
+    }
+  }
+  return null;
+}
+/** 같은 행에서 오른쪽으로 가며 첫 숫자를 읽는다 */
+function numRight(ws: any, r: number, c: number, maxCol: number): number {
+  for (let cc = c + 1; cc <= maxCol; cc++) {
+    const v = at(ws, r, cc);
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && v.trim() && /^-?[\d,]+(\.\d+)?$/.test(v.trim())) return num(v);
+  }
+  return 0;
+}
+/** 같은 행에서 오른쪽으로 가며 첫 텍스트를 읽는다 */
+function textRight(ws: any, r: number, c: number, maxCol: number): string {
+  for (let cc = c + 1; cc <= maxCol; cc++) {
+    const v = at(ws, r, cc);
+    if (v !== null && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+/** 라벨 기준 오른쪽 → 없으면 아래(세로 배치 헤더) 순으로 숫자를 찾는다 */
+function numNear(ws: any, r: number, c: number, maxRow: number, maxCol: number): number {
+  const right = numRight(ws, r, c, maxCol);
+  if (right) return right;
+  for (let rr = r + 1; rr <= Math.min(r + 2, maxRow); rr++) {
+    const v = at(ws, rr, c);
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v.trim())) return num(v);
+  }
+  return 0;
+}
+/** 라벨을 찾아 인접 숫자를 반환 (없으면 0) */
+function numByLabel(ws: any, maxRow: number, maxCol: number, test: (t: string) => boolean): number {
+  const p = findLabel(ws, maxRow, maxCol, test);
+  return p ? numNear(ws, p.r, p.c, maxRow, maxCol) : 0;
+}
+function textByLabel(ws: any, maxRow: number, maxCol: number, test: (t: string) => boolean): string {
+  const p = findLabel(ws, maxRow, maxCol, test);
+  return p ? textRight(ws, p.r, p.c, maxCol) : '';
+}
+
+// ---------- 이름 정규화 ----------
+/** 개인 식별이 불가능한 역할 라벨 (주주 정산 집계에서 제외) */
+const ROLE_ONLY = new Set([
+  '주주', '지점장', '실장', '대표', '대표님', '전무', '상무', '이사',
+  '관리자', '점장', '사장', '부장', '팀장', '이름', '금액', '합계',
+]);
+const ROLE_SUFFIX =
+  /(대표이사님|대표이사|전무이사님|전무이사|상무이사님|상무이사|대표님|지점장님|지점장|실장님|실장|전무님|전무|상무님|상무|이사님|이사|대표|점장|팀장|부장|사장|관리자)$/;
+
+export interface NormalizedName {
+  원본: string;
+  이름: string;
+  개인: boolean; // true 면 실제 사람 이름으로 식별됨
+}
+/**
+ * '조인학 대표님' / '조인학대표' / '조인학 대표이사' → '조인학'
+ * '주주' / '지점장' → 개인 아님
+ * '조대표님' → 성만 남아 식별 불가 → 개인 아님
+ */
+export function normalizeName(raw: any): NormalizedName {
+  const 원본 = String(raw ?? '').trim();
+  let s = squash(원본).replace(/['"`‘’]/g, '');
+  if (!s) return { 원본, 이름: '', 개인: false };
+  // 숫자·날짜가 섞인 값은 사람 이름이 아니다 (예: '2026년3월', '26년4월21일지분매입')
+  if (/\d/.test(s)) return { 원본, 이름: s, 개인: false };
+  if (ROLE_ONLY.has(s)) return { 원본, 이름: s, 개인: false };
+  // 금액/항목명 키워드 (예: '잔여투자금', '총정산금', '지분매입')
+  if (/(투자|정산금|매입|지분|잔여|이월|합계|누계|배당금|예치금)/.test(s)) {
+    return { 원본, 이름: s, 개인: false };
+  }
+
+  let prev = '';
+  while (prev !== s) {
+    prev = s;
+    s = s.replace(ROLE_SUFFIX, '');
+  }
+  if (!s || s.length < 2) return { 원본, 이름: 원본, 개인: false }; // 성 한 글자만 남음 → 식별 불가
+  if (s.length > 4) return { 원본, 이름: s, 개인: false };          // 한국 이름은 2~4자, 그 이상은 항목명
+  if (ROLE_ONLY.has(s)) return { 원본, 이름: s, 개인: false };
+  return { 원본, 이름: s, 개인: true };
+}
+
+// ================= 1) 지출내역서 =================
+// Sheet1 / 헤더 R5~R6, 데이터 R7~  : B=지출일 C=대분류 D=소분류 E=예금주명 F=지출금액 G=결제수단
+export function parseExpense(buf: Buffer): ParseResult {
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  const ws = pickSheet(wb, 'Sheet1');
+  const warnings: ParseWarning[] = [];
+
+  let total = 0;
+  let count = 0;
+  const byCategory: Record<string, number> = {};
+  const missing = { 지출일: 0, 대분류: 0, 소분류: 0, 예금주명: 0, 결제수단: 0 };
+  let blank = 0;
+
+  for (let r = 7; r < MAX_SCAN; r++) {
+    const date = T(ws, `B${r}`);
+    const major = T(ws, `C${r}`);
+    const minor = T(ws, `D${r}`);
+    const payee = T(ws, `E${r}`);
+    const amount = N(ws, `F${r}`);
+    const method = T(ws, `G${r}`);
+
+    if (!date && amount === 0) {
+      if (++blank >= BLANK_STOP) break;
+      continue;
+    }
+    blank = 0;
+    if (amount === 0) continue;
+
+    total += amount;
+    count++;
+    const key = major || '미분류';
+    byCategory[key] = (byCategory[key] || 0) + amount;
+
+    if (!date) missing.지출일++;
+    if (!major) missing.대분류++;
+    if (!minor) missing.소분류++;
+    if (!payee) missing.예금주명++;
+    if (!method) missing.결제수단++;
+  }
+
+  for (const [k, v] of Object.entries(missing)) {
+    if (v > 0) {
+      warnings.push({
+        file: '지출내역서', type: '기재누락',
+        message: `${k} 미기재 ${v}건 / 전체 ${count}건`, severity: '주의',
+      });
+    }
+  }
+  if (count === 0) {
+    warnings.push({ file: '지출내역서', type: '기재누락', message: '지출 내역이 없습니다', severity: '오류' });
+  }
+
+  return { data: { 총액: total, 건수: count, 대분류별: byCategory, 누락: missing }, warnings };
+}
+
+// ================= 2) 환불리스트 =================
+// '환불' 시트 / 요약블록 C2~F5, 총합 I2 / 데이터 R8~ : B=결제일자 C=환불일자 D=성명 E=종목 F=결제수단 G=환불수단 H=등록금액 J=환불금액
+export function parseRefund(buf: Buffer): ParseResult {
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  const ws = pickSheet(wb, '환불');
+  const warnings: ParseWarning[] = [];
+
+  const byItem: Record<string, number> = {
+    헬스: N(ws, 'C2'), 골프: N(ws, 'C3'), 스쿼시: N(ws, 'C4'), PT: N(ws, 'C5'),
+    필라: N(ws, 'F2'), 수영: N(ws, 'F3'), GX: N(ws, 'F4'), 기타: N(ws, 'F5'),
+  };
+  const summaryTotal = N(ws, 'I2');
+  const itemSum = Object.values(byItem).reduce((a, b) => a + b, 0);
+
+  let rowSum = 0;
+  let count = 0;
+  const missing = { 결제일자: 0, 환불일자: 0, 성명: 0, 종목: 0, 결제수단: 0, 환불수단: 0, 등록금액: 0 };
+  let blank = 0;
+
+  for (let r = 8; r < MAX_SCAN; r++) {
+    const payDate = T(ws, `B${r}`);
+    const refundDate = T(ws, `C${r}`);
+    const name = T(ws, `D${r}`);
+    const item = T(ws, `E${r}`);
+    const payMethod = T(ws, `F${r}`);
+    const refundMethod = T(ws, `G${r}`);
+    const registered = N(ws, `H${r}`);
+    const refundAmt = N(ws, `J${r}`);
+
+    if (!payDate && !name && refundAmt === 0) {
+      if (++blank >= BLANK_STOP) break;
+      continue;
+    }
+    blank = 0;
+    rowSum += refundAmt;
+    count++;
+
+    if (!payDate) missing.결제일자++;
+    if (!refundDate) missing.환불일자++;
+    if (!name) missing.성명++;
+    if (!item) missing.종목++;
+    if (!payMethod) missing.결제수단++;
+    if (!refundMethod) missing.환불수단++;
+    if (registered === 0) missing.등록금액++;
+  }
+
+  for (const [k, v] of Object.entries(missing)) {
+    if (v > 0) {
+      warnings.push({
+        file: '환불리스트', type: '기재누락',
+        message: `${k} 미기재 ${v}건 / 전체 ${count}건`, severity: '주의',
+      });
+    }
+  }
+  if (Math.abs(itemSum - summaryTotal) >= 1) {
+    warnings.push({
+      file: '환불리스트', type: '교차검증',
+      message: `종목별 합(${itemSum.toLocaleString()}) ≠ 총합(${summaryTotal.toLocaleString()})`,
+      severity: '오류',
+    });
+  }
+  if (Math.abs(rowSum - summaryTotal) >= 1) {
+    warnings.push({
+      file: '환불리스트', type: '교차검증',
+      message: `거래표 합(${rowSum.toLocaleString()}) ≠ 총합(${summaryTotal.toLocaleString()})`,
+      severity: '오류',
+    });
+  }
+
+  return {
+    data: { 종목별: byItem, 요약총합: summaryTotal, 거래합: rowSum, 건수: count, 누락: missing },
+    warnings,
+  };
+}
+
+// ================= 3) 미수금 관리 내역 =================
+// 'PT미수' R7~ : B=계약발생날짜 C=성함 D=담당TR E=종목 G=계약금액 I=남은잔액
+// 'FC미수' R5~ : B=날짜 C=성함 D=계약종류 E=계약금액 G=계약잔액
+export function parseReceivable(buf: Buffer): ParseResult {
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  const warnings: ParseWarning[] = [];
+  const data: any = {};
+
+  if (wb.SheetNames.includes('PT미수')) {
+    const ws = wb.Sheets['PT미수'];
+    let total = 0, count = 0, blank = 0;
+    const missing = { 계약발생날짜: 0, 성함: 0, 담당TR: 0, 종목: 0, 계약금액: 0 };
+    for (let r = 7; r < MAX_SCAN; r++) {
+      const date = T(ws, `B${r}`);
+      const name = T(ws, `C${r}`);
+      const tr = T(ws, `D${r}`);
+      const item = T(ws, `E${r}`);
+      const contract = N(ws, `G${r}`);
+      const balance = N(ws, `I${r}`);
+      if (!name && balance === 0) {
+        if (++blank >= BLANK_STOP) break;
+        continue;
+      }
+      blank = 0;
+      if (!name && balance === 0) continue;
+      total += balance; count++;
+      if (!date) missing.계약발생날짜++;
+      if (!name) missing.성함++;
+      if (!tr) missing.담당TR++;
+      if (!item) missing.종목++;
+      if (contract === 0) missing.계약금액++;
+    }
+    data.PT = { 잔액: total, 건수: count, 누락: missing };
+    for (const [k, v] of Object.entries(missing)) {
+      if (v > 0) warnings.push({ file: '미수금 관리 내역', type: '기재누락', message: `PT미수 ${k} 미기재 ${v}건 / 전체 ${count}건`, severity: '주의' });
+    }
+  }
+
+  if (wb.SheetNames.includes('FC미수')) {
+    const ws = wb.Sheets['FC미수'];
+    let total = 0, count = 0, blank = 0;
+    const missing = { 날짜: 0, 성함: 0, 계약종류: 0, 계약금액: 0 };
+    for (let r = 5; r < MAX_SCAN; r++) {
+      const date = T(ws, `B${r}`);
+      const name = T(ws, `C${r}`);
+      const kind = T(ws, `D${r}`);
+      const contract = N(ws, `E${r}`);
+      const balance = N(ws, `G${r}`);
+      if (!name && balance === 0) {
+        if (++blank >= BLANK_STOP) break;
+        continue;
+      }
+      blank = 0;
+      total += balance; count++;
+      if (!date) missing.날짜++;
+      if (!name) missing.성함++;
+      if (!kind) missing.계약종류++;
+      if (contract === 0) missing.계약금액++;
+    }
+    data.FC = { 잔액: total, 건수: count, 누락: missing };
+    for (const [k, v] of Object.entries(missing)) {
+      if (v > 0) warnings.push({ file: '미수금 관리 내역', type: '기재누락', message: `FC미수 ${k} 미기재 ${v}건 / 전체 ${count}건`, severity: '주의' });
+    }
+  }
+
+  data.총액 = (data.PT?.잔액 || 0) + (data.FC?.잔액 || 0);
+  return { data, warnings };
+}
+
+// ================= 4) 정산표 =================
+// '월정산' : B1=지점명 C3=정산기간 C4=정산지급일 C5=통장이월금 C6=통장입금 C7=통장지출
+//            C8=계좌잔액 E8=현금보유액 F8=미납요금 H8=정산가능금액
+//   배분표 2종(K12~ / K20~), 고정비 납부여부 F14~H29
+export function parseSettlement(buf: Buffer): ParseResult {
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  const ws = pickSheet(wb, '월정산');
+  const warnings: ParseWarning[] = [];
+
+  const { maxRow, maxCol } = bounds(ws);
+
+  // 고정 좌표 대신 라벨을 찾아 값을 읽는다 (지점·월별로 행이 밀려도 따라감)
+  const data: any = {
+    지점명: T(ws, 'B1'),
+    정산기간: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산기간')),
+    정산지급일: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산지급일')),
+    통장이월금: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장이월금')),
+    통장입금액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장입금')),
+    통장지출액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장지출')),
+    계좌잔액: numByLabel(ws, maxRow, maxCol, (t) => t === '계좌잔액'),
+    현금보유액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('현금보유')),
+    미납요금: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('미납요금')),
+    정산가능금액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산가능금액')),
+  };
+
+  for (const k of ['정산기간', '정산지급일']) {
+    if (!data[k]) warnings.push({ file: '정산표', type: '기재누락', message: `${k} 공란`, severity: '오류' });
+  }
+  for (const k of ['통장이월금', '통장입금액', '통장지출액', '계좌잔액', '정산가능금액']) {
+    if (data[k] === 0) warnings.push({ file: '정산표', type: '기재누락', message: `${k} 0 또는 공란`, severity: '주의' });
+  }
+
+  // ----- 배분표: '최종 정산금' 구간을 찾고, 각 구간의 '이름'/'금액' 헤더로 열을 판정 -----
+  const sections: { r: number; c: number; title: string }[] = [];
+  for (let r = 1; r <= maxRow; r++) {
+    for (let c = 1; c <= maxCol; c++) {
+      const v = at(ws, r, c);
+      if (typeof v === 'string' && squash(v).includes('최종정산금')) {
+        sections.push({ r, c, title: String(v).trim() });
+      }
+    }
+  }
+
+  const 배분: any = {};
+  sections.forEach((sec, idx) => {
+    const key = squash(sec.title).startsWith('지점장') ? '지점장기준' : '실장관리자기준';
+    const nextR = idx + 1 < sections.length ? sections[idx + 1].r : maxRow + 1;
+
+    // 구간 아래 4행 이내에서 '이름'/'금액' 헤더 위치 탐색
+    let nameCol = -1, amtCol = -1, headerRow = -1;
+    for (let rr = sec.r; rr <= Math.min(sec.r + 4, maxRow) && nameCol < 0; rr++) {
+      let nc = -1, ac = -1;
+      for (let cc = 1; cc <= maxCol; cc++) {
+        const t = squash(at(ws, rr, cc));
+        if (t === '이름') nc = cc;
+        if (t === '금액' && ac < 0) ac = cc;
+      }
+      if (nc > 0) { nameCol = nc; amtCol = ac; headerRow = rr; }
+    }
+    // 헤더가 없으면 구간 컬럼을 이름열로 보고, 금액은 오른쪽 첫 숫자로
+    if (nameCol < 0) { nameCol = sec.c; headerRow = sec.r; }
+
+    const items: any[] = [];
+    let blank = 0;
+    for (let rr = headerRow + 1; rr < nextR && rr <= maxRow; rr++) {
+      const rawName = at(ws, rr, nameCol);
+      const amount = amtCol > 0 ? num(at(ws, rr, amtCol)) : numRight(ws, rr, nameCol, maxCol);
+      if (!rawName || !String(rawName).trim()) {
+        if (++blank >= 5) break;
+        continue;
+      }
+      blank = 0;
+      if (amount === 0) continue;
+      const n = normalizeName(rawName);
+      if (squash(n.원본).includes('최종정산금')) continue; // 소제목 방어
+      // 음수는 지점의 부호 오표기이므로 절댓값으로 집계한다
+      items.push({ 이름: n.이름, 원본: n.원본, 개인: n.개인, 금액: Math.round(Math.abs(amount)) });
+    }
+
+    배분[key] = {
+      제목: sec.title,
+      총액: Math.round(numRight(ws, sec.r, sec.c, maxCol)),
+      항목: items,
+    };
+  });
+
+  data.배분 = 배분;
+  // 주주 정산 집계용: 개인으로 식별된 사람만
+  data.정산인원 = Object.values(배분)
+    .flatMap((v: any) => v.항목 || [])
+    .filter((x: any) => x.개인);
+
+  // 최종 정산이 없는 지점도 정상이므로 배분표 부재는 경고하지 않는다.
+
+  // 고정비 납부 여부 (헤더 행 제외)
+  const 미납: any[] = [];
+  for (let r = 14; r <= 29; r++) {
+    const item = T(ws, `F${r}`);
+    const status = T(ws, `G${r}`);
+    const amount = N(ws, `H${r}`);
+    if (!item || item === '구분') continue;
+    if (!status || status === '납부여부') continue;
+    if (status !== '완납') 미납.push({ 항목: item, 상태: status, 미납금액: amount });
+  }
+  data.고정비_미납 = 미납;
+  for (const m of 미납) {
+    warnings.push({
+      file: '정산표', type: '고정비미납',
+      message: `${m.항목} ${m.상태}${m.미납금액 ? ` (미납 ${m.미납금액.toLocaleString()})` : ''}`,
+      severity: '주의',
+    });
+  }
+
+  return { data, warnings };
+}
+
+// ================= 라우터 =================
+export const PARSABLE_TYPES = ['지출내역서', '환불 리스트', '미수금 관리 내역', '정산표'] as const;
+
+/** 파일 종류에 맞는 파서를 실행. 지원하지 않는 종류면 null. */
+export function parseByFileType(fileType: string, buf: Buffer): ParseResult | null {
+  switch (fileType) {
+    case '지출내역서': return parseExpense(buf);
+    case '환불 리스트': return parseRefund(buf);
+    case '미수금 관리 내역': return parseReceivable(buf);
+    case '정산표': return parseSettlement(buf);
+    default: return null;
+  }
+}
+
+/**
+ * 파일 간 교차검증 (모든 파싱 결과가 모였을 때 실행)
+ * 확정 규칙: 지출내역서 총액 − 수익분배금 = 정산표 통장지출액
+ */
+export function crossValidate(analysis: any): ParseWarning[] {
+  const warnings: ParseWarning[] = [];
+  const expense = analysis?.['지출내역서'];
+  const settlement = analysis?.['정산표'];
+  if (expense && settlement) {
+    const profitShare = expense.대분류별?.['수익분배금'] || 0;
+    const adjusted = (expense.총액 || 0) - profitShare;
+    const bankOut = settlement.통장지출액 || 0;
+    if (Math.abs(adjusted - bankOut) >= 1) {
+      warnings.push({
+        file: '교차검증', type: '교차검증',
+        message: `지출총액-수익분배금(${adjusted.toLocaleString()}) ≠ 정산표 통장지출액(${bankOut.toLocaleString()})`,
+        severity: '오류',
+      });
+    }
+  }
+  return warnings;
+}

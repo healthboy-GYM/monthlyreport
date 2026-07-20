@@ -5,6 +5,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
+import { parseByFileType, crossValidate, PARSABLE_TYPES } from './parsers';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
@@ -298,66 +299,75 @@ export const processSubmissionOnComplete = onDocumentUpdated(
   }
 );
 
-export const parseSettlementSheet = onObjectFinalized(
+/**
+ * 제출된 엑셀을 자동 파싱해 집계값·경고를 Firestore에 적재한다.
+ * 대상: 지출내역서 / 환불 리스트 / 미수금 관리 내역 / 정산표
+ * 목적: 본사 담당자가 80개 지점 파일을 전수 열람하지 않고 이상 지점만 확인하게 함.
+ */
+export const parseSubmittedFile = onObjectFinalized(
   {
     region: 'us-central1',
-    secrets: ['GOOGLE_DRIVE_SERVICE_ACCOUNT_KEY'],
+    memory: '512MiB',
+    timeoutSeconds: 300,
   },
   async (event) => {
     const filePath = event.data.name;
     if (!filePath) return;
 
-    // 정산표 파일만 처리
-    if (!filePath.includes('/정산표/')) return;
+    // 경로 구조: submissions/{month}/{branchId}/{fileType}/{filename}
+    const parts = filePath.split('/');
+    if (parts.length < 5 || parts[0] !== 'submissions') return;
+    const [, month, branchId, fileType] = parts;
 
-    const pathParts = filePath.split('/');
-    // submissions/{month}/data/{branchId}/정산표/{filename}
-    if (pathParts.length < 4) return;
+    if (!(PARSABLE_TYPES as readonly string[]).includes(fileType)) return;
 
-    const month = pathParts[1];
-    const branchId = pathParts[2];
+    const subDocRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
 
     try {
-      const bucket = admin.storage().bucket();
-      const [fileBuffer] = await bucket.file(filePath).download();
+      const [fileBuffer] = await storage.bucket().file(filePath).download();
+      const result = parseByFileType(fileType, fileBuffer);
+      if (!result) return;
 
-      const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
-      const sheetName = workbook.SheetNames[0];
-      const sheet = workbook.Sheets[sheetName];
-
-      // K~M 병합된 주주명(K열)과 N열 금액 읽기 (14행부터, 13행은 헤더)
-      const shareholders: { name: string; amount: number }[] = [];
-      let row = 14;
-
-      while (row <= 30) {
-        const nameCell = sheet[`K${row}`] || sheet[`L${row}`];
-        const amountCell = sheet[`N${row}`];
-
-        if (!nameCell || !nameCell.v) break;
-
-        const name = String(nameCell.v).trim();
-        const amount = amountCell ? Number(amountCell.v) || 0 : 0;
-
-        if (name) {
-          shareholders.push({ name, amount });
+      // 트랜잭션으로 해당 종류 결과를 병합하고 전체 경고를 재취합한다.
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(subDocRef);
+        if (!snap.exists) {
+          console.warn(`제출 문서 없음, 파싱 결과 저장 건너뜀: ${month}/${branchId}`);
+          return;
         }
-        row++;
-      }
 
-      if (shareholders.length === 0) return;
+        const analysis: any = { ...(snap.data()?.analysis || {}) };
+        analysis[fileType] = {
+          ...result.data,
+          warnings: result.warnings,
+          updatedAt: admin.firestore.Timestamp.now(),
+        };
 
-      // Firestore에 저장
-      const subDocRef = admin.firestore()
-        .collection('submissions')
-        .doc(month)
-        .collection('data')
-        .doc(branchId);
+        const allWarnings: any[] = [];
+        for (const t of PARSABLE_TYPES) {
+          const w = analysis?.[t]?.warnings;
+          if (Array.isArray(w)) allWarnings.push(...w);
+        }
+        allWarnings.push(...crossValidate(analysis));
 
-      await subDocRef.update({ shareholders });
+        const update: any = {
+          analysis,
+          analysisWarnings: allWarnings,
+          analysisUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        };
 
-      console.log(`주주 데이터 저장 완료: ${branchId} / ${month} / ${shareholders.length}명`);
+        // 주주 정산: 이름이 확인된 사람만 집계 (역할 라벨 '주주/지점장', 항목명, 숫자는 제외)
+        const 정산인원 = analysis?.['정산표']?.정산인원;
+        if (Array.isArray(정산인원)) {
+          update.shareholders = 정산인원.map((x: any) => ({ name: x.이름, amount: x.금액 }));
+        }
+
+        tx.update(subDocRef, update);
+      });
+
+      console.log(`파싱 완료: ${month}/${branchId}/${fileType} (경고 ${result.warnings.length}건)`);
     } catch (error) {
-      console.error('정산표 파싱 오류:', error);
+      console.error(`파싱 실패: ${filePath}`, error);
     }
   }
 );

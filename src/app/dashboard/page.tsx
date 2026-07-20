@@ -29,7 +29,7 @@ import { useFirestore, useCollection } from '@/firebase';
 import { collection, query, orderBy } from 'firebase/firestore';
 import { Branch, Submission, SubmissionStatus } from '@/lib/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { format, parseISO } from 'date-fns';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useFirebaseApp } from '@/firebase';
@@ -191,6 +191,44 @@ export default function DashboardPage() {
       .sort((a, b) => b.total - a.total);
   }, [allSubmissionsForMonth]);
 
+  // 재무 분석: 제출 파일 자동 파싱 결과 집계 (지출·환불·미수금·정산표)
+  const financeSummary = React.useMemo(() => {
+    const rows = allSubmissionsForMonth.map((sub: any) => {
+      const a = sub.analysis || {};
+      const warnings: any[] = Array.isArray(sub.analysisWarnings) ? sub.analysisWarnings : [];
+      return {
+        id: sub.id,
+        branchName: sub.branchName as string,
+        정산가능금액: a['정산표']?.정산가능금액 ?? null,
+        총지출: a['지출내역서']?.총액 ?? null,
+        지출건수: a['지출내역서']?.건수 ?? null,
+        환불: a['환불 리스트']?.요약총합 ?? null,
+        미수금: a['미수금 관리 내역']?.총액 ?? null,
+        warnings,
+        오류수: warnings.filter((w) => w.severity === '오류').length,
+        주의수: warnings.filter((w) => w.severity === '주의').length,
+        분석됨: Object.keys(a).length > 0,
+      };
+    });
+
+    const sum = (key: string) =>
+      rows.reduce((s, r: any) => s + (typeof r[key] === 'number' ? r[key] : 0), 0);
+
+    return {
+      rows: rows.sort(
+        (a, b) => b.오류수 - a.오류수 || b.주의수 - a.주의수 || a.branchName.localeCompare(b.branchName)
+      ),
+      총계: {
+        총지출: sum('총지출'),
+        환불: sum('환불'),
+        미수금: sum('미수금'),
+        정산가능금액: sum('정산가능금액'),
+      },
+      분석완료지점: rows.filter((r) => r.분석됨).length,
+      경고지점: rows.filter((r) => r.warnings.length > 0).length,
+    };
+  }, [allSubmissionsForMonth]);
+
 
   const isLoading = branchesLoading || submissionsLoading || !currentMonth;
   
@@ -311,6 +349,7 @@ export default function DashboardPage() {
             <TabsTrigger value="monthly">월별 현황</TabsTrigger>
             <TabsTrigger value="annual" disabled>연간 현황</TabsTrigger>
             <TabsTrigger value="shareholders">주주 정산</TabsTrigger>
+            <TabsTrigger value="finance">재무 분석</TabsTrigger>
           </TabsList>
            <div className="flex items-center gap-2">
             <Button asChild variant="outline">
@@ -417,6 +456,116 @@ export default function DashboardPage() {
                       <td className="py-2">{name}</td>
                       <td className="py-2 text-muted-foreground">{count}개 지점</td>
                       <td className="py-2 font-semibold text-primary">{total.toLocaleString()}원</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="finance" className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-4">
+            {[
+              { label: '총 지출', value: financeSummary.총계.총지출 },
+              { label: '총 환불', value: financeSummary.총계.환불 },
+              { label: '총 미수금', value: financeSummary.총계.미수금 },
+              { label: '정산가능금액 합계', value: financeSummary.총계.정산가능금액 },
+            ].map((c) => (
+              <Card key={c.label}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium text-muted-foreground">{c.label}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-2xl font-bold">{c.value.toLocaleString()}원</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>확인이 필요한 지점 ({financeSummary.경고지점}곳)</CardTitle>
+              <CardDescription>
+                제출 파일 자동 검증에서 이상이 발견된 항목입니다. 이 지점들만 확인하시면 됩니다.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {financeSummary.경고지점 === 0 ? (
+                <p className="text-sm text-muted-foreground">경고가 없습니다.</p>
+              ) : (
+                <div className="space-y-3">
+                  {financeSummary.rows
+                    .filter((r) => r.warnings.length > 0)
+                    .map((r) => (
+                      <div key={r.id} className="rounded-md border p-3">
+                        <p className="font-semibold">{r.branchName}</p>
+                        <ul className="mt-1.5 space-y-1">
+                          {r.warnings.map((w: any, i: number) => (
+                            <li key={i} className="flex items-start gap-2 text-sm">
+                              <span
+                                className={
+                                  'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
+                                  (w.severity === '오류'
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                    : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                                }
+                              >
+                                {w.severity}
+                              </span>
+                              <span className="text-muted-foreground">
+                                [{w.file}] {w.message}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>지점별 재무 요약</CardTitle>
+              <CardDescription>
+                제출 파일에서 자동 추출된 값입니다. (분석 완료 {financeSummary.분석완료지점}개 지점)
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="py-2">지점</th>
+                    <th className="py-2 text-right">정산가능금액</th>
+                    <th className="py-2 text-right">총지출</th>
+                    <th className="py-2 text-right">환불</th>
+                    <th className="py-2 text-right">미수금</th>
+                    <th className="py-2 text-center">경고</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {financeSummary.rows.map((r) => (
+                    <tr key={r.id} className="border-b last:border-0">
+                      <td className="py-2 font-medium">{r.branchName}</td>
+                      <td className="py-2 text-right">
+                        {r.정산가능금액 == null ? '-' : r.정산가능금액.toLocaleString()}
+                      </td>
+                      <td className="py-2 text-right">
+                        {r.총지출 == null ? '-' : r.총지출.toLocaleString()}
+                      </td>
+                      <td className="py-2 text-right">{r.환불 == null ? '-' : r.환불.toLocaleString()}</td>
+                      <td className="py-2 text-right">{r.미수금 == null ? '-' : r.미수금.toLocaleString()}</td>
+                      <td className="py-2 text-center">
+                        {r.warnings.length === 0 ? (
+                          <span className="text-muted-foreground">-</span>
+                        ) : (
+                          <span className="space-x-1">
+                            {r.오류수 > 0 && <span className="font-semibold text-red-600">오류 {r.오류수}</span>}
+                            {r.주의수 > 0 && <span className="text-amber-600">주의 {r.주의수}</span>}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
