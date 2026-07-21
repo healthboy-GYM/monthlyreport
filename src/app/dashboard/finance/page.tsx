@@ -8,6 +8,15 @@ import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
 const pct = (n: number) => (n * 100).toFixed(1) + '%';
 const numOr = (v: any): number | null => (typeof v === 'number' && !isNaN(v) ? v : null);
+// 억/만 단위 축약 (요약·순위용). 큰 숫자를 짧게 보여준다.
+const wonShort = (n: number | null | undefined) => {
+  if (typeof n !== 'number' || isNaN(n)) return '-';
+  const s = n < 0 ? '-' : '';
+  const a = Math.abs(n);
+  if (a >= 1e8) return s + (a / 1e8).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '억';
+  if (a >= 1e4) return s + Math.round(a / 1e4).toLocaleString() + '만';
+  return s + Math.round(a).toLocaleString();
+};
 
 export default function FinancePage() {
   const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
@@ -167,19 +176,20 @@ export default function FinancePage() {
       ) : (
         <>
           {/* 전사 요약 */}
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { label: '매출 (근사)', value: won(fin.총매출) + '원' },
-              { label: '영업이익 (근사)', value: won(fin.총영업이익) + '원' },
-              { label: '평균 영업이익률', value: pct(fin.평균이익률) },
-              { label: '총 미수금', value: won(fin.총미수금) + '원' },
+              { label: '매출', sub: '근사', value: wonShort(fin.총매출) + '원' },
+              { label: '영업이익', sub: '근사', value: wonShort(fin.총영업이익) + '원', color: fin.총영업이익 >= 0 ? 'text-emerald-600' : 'text-red-600' },
+              { label: '평균 영업이익률', value: pct(fin.평균이익률), color: fin.평균이익률 >= 0 ? 'text-emerald-600' : 'text-red-600' },
+              { label: '총 미수금', value: wonShort(fin.총미수금) + '원' },
             ].map((c) => (
               <Card key={c.label}>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">{c.label}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold">{c.value}</p>
+                <CardContent className="p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {c.label}
+                    {c.sub && <span className="ml-1 opacity-60">· {c.sub}</span>}
+                  </p>
+                  <p className={'mt-1 text-xl font-semibold tabular-nums ' + (c.color || '')}>{c.value}</p>
                 </CardContent>
               </Card>
             ))}
@@ -188,7 +198,7 @@ export default function FinancePage() {
           {/* 주목할 지점 (자동 인사이트 플래그) */}
           <Card>
             <CardHeader>
-              <CardTitle>주목할 지점 ({fin.주목지점.length}곳)</CardTitle>
+              <CardTitle className="text-lg">주목할 지점 ({fin.주목지점.length}곳)</CardTitle>
               <CardDescription>영업적자·정산가능 음수·지출 미입력 등 재무상 눈여겨볼 지점입니다.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -215,7 +225,7 @@ export default function FinancePage() {
                         ))}
                       </span>
                       {r.영업이익 != null && (
-                        <span className="ml-2 text-xs text-muted-foreground">영업이익 {won(r.영업이익)}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">영업이익 {wonShort(r.영업이익)}원</span>
                       )}
                     </div>
                   ))}
@@ -227,11 +237,11 @@ export default function FinancePage() {
           {/* 순위 */}
           <Card>
             <CardHeader>
-              <CardTitle>지점 순위</CardTitle>
+              <CardTitle className="text-lg">지점 순위</CardTitle>
               <CardDescription>매출 집계 {fin.매출집계지점}개 지점 기준.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-              <RankTable title="매출 상위" items={fin.순위.매출} fmt={(r) => won(r.매출)} />
+              <RankTable title="매출 상위" items={fin.순위.매출} fmt={(r) => wonShort(r.매출)+"원"} />
               <RankTable title="영업이익률 상위" items={fin.순위.이익률상위} fmt={(r) => pct(r.이익률)} />
               <RankTable title="영업이익률 하위" items={fin.순위.이익률하위} fmt={(r) => pct(r.이익률)} />
               <RankTable title="인건비 비율 상위" items={fin.순위.인건비율} fmt={(r) => pct(r.인건비율)} />
@@ -241,7 +251,7 @@ export default function FinancePage() {
           {/* 전사 지출 구조 */}
           <Card>
             <CardHeader>
-              <CardTitle>전사 지출 구조</CardTitle>
+              <CardTitle className="text-lg">전사 지출 구조</CardTitle>
               <CardDescription>지출내역서 대분류 합계 기준 비중입니다.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -252,7 +262,7 @@ export default function FinancePage() {
                     <div className="h-full rounded bg-primary" style={{ width: Math.max(2, c.비중 * 100) + '%' }} />
                   </div>
                   <span className="w-14 shrink-0 text-right tabular-nums">{pct(c.비중)}</span>
-                  <span className="w-32 shrink-0 text-right tabular-nums text-muted-foreground">{won(c.금액)}</span>
+                  <span className="w-24 shrink-0 text-right tabular-nums text-muted-foreground">{wonShort(c.금액)}원</span>
                 </div>
               ))}
             </CardContent>
@@ -263,7 +273,7 @@ export default function FinancePage() {
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <CardTitle>확인이 필요한 지점</CardTitle>
+                  <CardTitle className="text-lg">확인이 필요한 지점</CardTitle>
                   <CardDescription className="mt-1">
                     <span className="font-semibold text-red-600">오류 {fin.오류지점}곳</span>
                     {' · '}
