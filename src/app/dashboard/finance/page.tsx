@@ -12,6 +12,8 @@ const numOr = (v: any): number | null => (typeof v === 'number' && !isNaN(v) ? v
 export default function FinancePage() {
   const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [filter, setFilter] = React.useState<'error' | 'all'>('error');
+  const [search, setSearch] = React.useState('');
+  const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
 
   const fin = React.useMemo(() => {
     const rows = allSubmissionsForMonth.map((sub: any) => {
@@ -90,6 +92,37 @@ export default function FinancePage() {
   }, [allSubmissionsForMonth]);
 
   const list = fin.rows.filter((r) => (filter === 'error' ? r.오류수 > 0 : r.warnings.length > 0));
+
+  // 지점별 요약표: 검색 + 정렬
+  const tableCols = [
+    { k: 'branchName', label: '지점', align: 'left', num: false },
+    { k: '매출', label: '매출', align: 'right', num: true },
+    { k: '영업이익', label: '영업이익', align: 'right', num: true },
+    { k: '이익률', label: '이익률', align: 'right', num: true },
+    { k: '미수금', label: '미수금', align: 'right', num: true },
+    { k: '정산가능', label: '정산가능금액', align: 'right', num: true },
+    { k: 'warn', label: '경고', align: 'center', num: true },
+  ] as const;
+  const toggleSort = (key: string, num: boolean) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: num ? 'desc' : 'asc' }));
+  const tableRows = React.useMemo(() => {
+    const q = search.trim();
+    const filtered = q ? fin.rows.filter((r) => r.branchName.includes(q)) : fin.rows;
+    const val = (r: any, key: string) =>
+      key === 'branchName' ? r.branchName : key === 'warn' ? r.오류수 * 1000 + r.주의수 : r[key];
+    return [...filtered].sort((a, b) => {
+      const av = val(a, sort.key), bv = val(b, sort.key);
+      if (sort.key === 'branchName') {
+        return sort.dir === 'asc' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+      }
+      const an = typeof av === 'number' ? av : null;
+      const bn = typeof bv === 'number' ? bv : null;
+      if (an == null && bn == null) return 0;
+      if (an == null) return 1; // 값 없는 지점은 항상 아래로
+      if (bn == null) return -1;
+      return sort.dir === 'asc' ? an - bn : bn - an;
+    });
+  }, [fin.rows, search, sort]);
 
   const RankTable = ({ title, items, fmt }: { title: string; items: any[]; fmt: (r: any) => string }) => (
     <div>
@@ -280,21 +313,39 @@ export default function FinancePage() {
             <summary className="cursor-pointer list-none px-6 py-4 font-semibold hover:bg-muted/50">
               지점별 재무 요약 펼치기 ({fin.분석완료지점}개 지점)
             </summary>
-            <div className="overflow-x-auto px-6 pb-6">
+            <div className="px-6 pb-6">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="지점 검색"
+                className="mb-3 w-full max-w-xs rounded-md border bg-background px-3 py-1.5 text-sm"
+              />
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left">
-                    <th className="py-2">지점</th>
-                    <th className="py-2 text-right">매출</th>
-                    <th className="py-2 text-right">영업이익</th>
-                    <th className="py-2 text-right">이익률</th>
-                    <th className="py-2 text-right">미수금</th>
-                    <th className="py-2 text-right">정산가능금액</th>
-                    <th className="py-2 text-center">경고</th>
+                    {tableCols.map((c) => (
+                      <th
+                        key={c.k}
+                        onClick={() => toggleSort(c.k, c.num)}
+                        className={
+                          'cursor-pointer select-none py-2 hover:text-foreground ' +
+                          (c.align === 'right' ? 'text-right' : c.align === 'center' ? 'text-center' : '') +
+                          (sort.key === c.k ? ' text-foreground' : ' text-muted-foreground')
+                        }
+                      >
+                        {c.label}
+                        {sort.key === c.k ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {fin.rows.map((r) => (
+                  {tableRows.length === 0 && (
+                    <tr><td colSpan={tableCols.length} className="py-4 text-center text-muted-foreground">검색 결과가 없습니다.</td></tr>
+                  )}
+                  {tableRows.map((r) => (
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="py-2 font-medium">{r.branchName}</td>
                       <td className="py-2 text-right tabular-nums">{won(r.매출)}</td>
@@ -316,6 +367,7 @@ export default function FinancePage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </details>
         </>
