@@ -97,7 +97,8 @@ function textRight(ws: any, r: number, c: number, maxCol: number): string {
 function numNear(ws: any, r: number, c: number, maxRow: number, maxCol: number): number {
   const right = numRight(ws, r, c, maxCol);
   if (right) return right;
-  for (let rr = r + 1; rr <= Math.min(r + 2, maxRow); rr++) {
+  // 세로 배치 헤더: 값이 헤더 몇 행 아래에 올 수 있다 (건대점 템플릿은 3행 아래)
+  for (let rr = r + 1; rr <= Math.min(r + 6, maxRow); rr++) {
     const v = at(ws, rr, c);
     if (typeof v === 'number') return v;
     if (typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v.trim())) return num(v);
@@ -370,13 +371,17 @@ export function parseSettlement(buf: Buffer): ParseResult {
     정산기간: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산기간')),
     정산지급일: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산지급일')),
     통장이월금: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장이월금'))),
-    통장입금액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장입금'))),
-    통장지출액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장지출'))),
+    // 입금/지출은 템플릿마다 부호(±)와 라벨(지출/출금)이 달라 절댓값·양쪽 라벨로 정규화한다
+    통장입금액: R(Math.abs(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장입금')))),
+    통장지출액: R(Math.abs(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장지출') || t.startsWith('통장출금')))),
     계좌잔액: R(numByLabel(ws, maxRow, maxCol, (t) => t === '계좌잔액')),
     현금보유액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('현금보유'))),
     미납요금: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('미납요금'))),
     정산가능금액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산가능금액'))),
   };
+  // 매출/영업이익(근사): 매출=통장입금, 영업이익=매출-통장지출(수익분배금 제외된 값)
+  data.매출 = data.통장입금액;
+  data.영업이익 = data.통장입금액 - data.통장지출액;
 
   for (const k of ['정산기간', '정산지급일']) {
     if (!data[k]) warnings.push({ file: '정산표', type: '기재누락', message: `${k} 공란`, severity: '오류' });
