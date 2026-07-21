@@ -58,7 +58,7 @@ export default function ShareholdersPage() {
           <CardHeader>
             <CardTitle>주주별 월 정산 현황</CardTitle>
             <CardDescription>
-              {currentMonth} · 총 {summary.length}명 · 합계 {totalSum.toLocaleString()}원
+              {currentMonth} · 총 {summary.length}명 · 합계 {Math.round(totalSum).toLocaleString()}원
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -78,7 +78,7 @@ export default function ShareholdersPage() {
                     <tr key={name} className="border-b last:border-0">
                       <td className="py-2 font-medium">{name}</td>
                       <td className="py-2 text-muted-foreground">{count}개 지점</td>
-                      <td className="py-2 text-right font-semibold text-primary">{total.toLocaleString()}원</td>
+                      <td className="py-2 text-right font-semibold text-primary">{Math.round(total).toLocaleString()}원</td>
                     </tr>
                   ))}
                 </tbody>
