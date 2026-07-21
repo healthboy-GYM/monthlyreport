@@ -2,6 +2,7 @@
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2 } from 'lucide-react';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 
@@ -18,21 +19,28 @@ export default function ShareholdersPage() {
   const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<{ key: 'total' | 'count' | 'name'; dir: 'asc' | 'desc' }>({ key: 'total', dir: 'desc' });
+  const [detail, setDetail] = React.useState<any | null>(null);
 
   const summary = React.useMemo(() => {
-    const map = new Map<string, { total: number; branches: Set<string> }>();
+    const map = new Map<string, { total: number; items: { branchName: string; amount: number }[] }>();
     allSubmissionsForMonth.forEach((sub: any) => {
       if (Array.isArray(sub.shareholders)) {
         sub.shareholders.forEach(({ name, amount }: any) => {
           if (!name) return;
-          const prev = map.get(name) || { total: 0, branches: new Set<string>() };
-          prev.total += Number(amount) || 0;
-          prev.branches.add(sub.id);
+          const prev = map.get(name) || { total: 0, items: [] };
+          const amt = Number(amount) || 0;
+          prev.total += amt;
+          prev.items.push({ branchName: sub.branchName, amount: amt });
           map.set(name, prev);
         });
       }
     });
-    return Array.from(map.entries()).map(([name, d]) => ({ name, count: d.branches.size, total: d.total }));
+    return Array.from(map.entries()).map(([name, d]) => ({
+      name,
+      count: new Set(d.items.map((i) => i.branchName)).size,
+      total: d.total,
+      items: d.items.sort((a, b) => b.amount - a.amount),
+    }));
   }, [allSubmissionsForMonth]);
 
   const totalSum = summary.reduce((s, r) => s + r.total, 0);
@@ -134,7 +142,11 @@ export default function ShareholdersPage() {
                       {rows.map((r, i) => (
                         <tr key={r.name} className="border-b last:border-0 hover:bg-muted/50">
                           <td className="px-3 py-2 text-muted-foreground tabular-nums">{sort.key === 'total' && sort.dir === 'desc' ? i + 1 : ''}</td>
-                          <td className="px-3 py-2 font-medium">{r.name}</td>
+                          <td className="px-3 py-2 font-medium">
+                            <button type="button" onClick={() => setDetail(r)} className="hover:text-primary hover:underline" title="지점별 상세 보기">
+                              {r.name}
+                            </button>
+                          </td>
                           <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{r.count}개</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">{won(r.total)}원</td>
                         </tr>
@@ -147,6 +159,54 @@ export default function ShareholdersPage() {
           </Card>
         </>
       )}
+
+      {/* 주주 지점별 상세 */}
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+          {detail && (
+            <>
+              <DialogHeader className="mb-1">
+                <DialogTitle className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-lg">{detail.name}</span>
+                  <span className="text-sm font-normal text-muted-foreground">{currentMonth} 지점별 정산</span>
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="flex gap-3">
+                <div className="flex-1 rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">지점 수</p>
+                  <p className="mt-0.5 text-lg font-semibold tabular-nums">{detail.count}개</p>
+                </div>
+                <div className="flex-1 rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">합계</p>
+                  <p className="mt-0.5 text-lg font-semibold tabular-nums text-primary">{won(detail.total)}원</p>
+                </div>
+              </div>
+
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs text-muted-foreground">
+                    <th className="py-2">지점</th>
+                    <th className="py-2 text-right">정산 금액</th>
+                    <th className="py-2 text-right">비중</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((it: any, i: number) => (
+                    <tr key={i} className="border-b last:border-0">
+                      <td className="py-2 font-medium">{it.branchName}</td>
+                      <td className="py-2 text-right tabular-nums">{won(it.amount)}원</td>
+                      <td className="py-2 text-right tabular-nums text-muted-foreground">
+                        {detail.total ? ((it.amount / detail.total) * 100).toFixed(0) : 0}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
