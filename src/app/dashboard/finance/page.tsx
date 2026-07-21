@@ -5,6 +5,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2 } from 'lucide-react';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 
+const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
+const pct = (n: number) => (n * 100).toFixed(1) + '%';
+const numOr = (v: any): number | null => (typeof v === 'number' && !isNaN(v) ? v : null);
+
 export default function FinancePage() {
   const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [filter, setFilter] = React.useState<'error' | 'all'>('error');
@@ -12,45 +16,104 @@ export default function FinancePage() {
   const fin = React.useMemo(() => {
     const rows = allSubmissionsForMonth.map((sub: any) => {
       const a = sub.analysis || {};
+      const s = a['정산표'] || {};
       const warnings: any[] = Array.isArray(sub.analysisWarnings) ? sub.analysisWarnings : [];
+
+      // 매출=통장입금(절댓값), 통장지출=절댓값, 영업이익=매출-통장지출 (근사)
+      const 매출 = numOr(s.매출) ?? (numOr(s.통장입금액) != null ? Math.abs(s.통장입금액) : null);
+      const 통장지출 = numOr(s.통장지출액) != null ? Math.abs(s.통장지출액) : null;
+      const 영업이익 =
+        numOr(s.영업이익) ?? (매출 != null && 통장지출 != null ? 매출 - 통장지출 : null);
+      const 이익률 = 매출 != null && 매출 > 0 && 영업이익 != null && 통장지출 ? 영업이익 / 매출 : null;
+
+      const 총지출 = numOr(a['지출내역서']?.총액);
+      const 인건비 = numOr(a['지출내역서']?.대분류별?.['인건비']) ?? 0;
+      const 인건비율 = 총지출 && 총지출 > 0 && 인건비 > 0 ? 인건비 / 총지출 : null;
+
+      const 정산가능 = numOr(s.정산가능금액);
+      const 미수금 = numOr(a['미수금 관리 내역']?.총액);
+
+      // 자동 인사이트 플래그
+      const flags: string[] = [];
+      if (매출 != null && 매출 > 0 && 통장지출 === 0) flags.push('지출 미입력');
+      else if (영업이익 != null && 영업이익 < 0) flags.push('영업적자');
+      if (정산가능 != null && 정산가능 < 0) flags.push('정산가능 음수');
+
       return {
         id: sub.id,
         branchName: sub.branchName as string,
-        정산가능금액: a['정산표']?.정산가능금액 ?? null,
-        총지출: a['지출내역서']?.총액 ?? null,
-        환불: a['환불 리스트']?.요약총합 ?? null,
-        미수금: a['미수금 관리 내역']?.총액 ?? null,
-        지출통장차이: typeof sub.analysisExpenseBankDiff === 'number' ? sub.analysisExpenseBankDiff : null,
+        매출, 통장지출, 영업이익, 이익률, 총지출, 인건비, 인건비율, 정산가능, 미수금,
+        지출통장차이: numOr(sub.analysisExpenseBankDiff),
+        flags,
         warnings,
         오류수: warnings.filter((w) => w.severity === '오류').length,
         주의수: warnings.filter((w) => w.severity === '주의').length,
         분석됨: Object.keys(a).length > 0,
       };
     });
-    const sum = (k: string) => rows.reduce((s, r: any) => s + (typeof r[k] === 'number' ? r[k] : 0), 0);
+
+    const withRev = rows.filter((r) => r.매출 != null && r.매출 > 0);
+    const 총매출 = withRev.reduce((s, r) => s + (r.매출 || 0), 0);
+    const 총영업이익 = withRev.reduce((s, r) => s + (r.영업이익 || 0), 0);
+
+    // 전사 지출 구조 (대분류 합계)
+    const 지출구조: Record<string, number> = {};
+    allSubmissionsForMonth.forEach((sub: any) => {
+      const m = sub.analysis?.['지출내역서']?.대분류별;
+      if (m) for (const [k, v] of Object.entries(m)) 지출구조[k] = (지출구조[k] || 0) + (v as number);
+    });
+    const 지출구조합 = Object.values(지출구조).reduce((a, b) => a + b, 0);
+    const 지출구조목록 = Object.entries(지출구조).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ 항목: k, 금액: v, 비중: 지출구조합 ? v / 지출구조합 : 0 }));
+
+    const marginRows = withRev.filter((r) => r.이익률 != null);
+    const laborRows = rows.filter((r) => r.인건비율 != null);
+
     return {
-      rows: rows.sort(
-        (a, b) => b.오류수 - a.오류수 || b.주의수 - a.주의수 || a.branchName.localeCompare(b.branchName)
-      ),
-      총계: { 총지출: sum('총지출'), 환불: sum('환불'), 미수금: sum('미수금'), 정산가능금액: sum('정산가능금액') },
+      rows: rows.sort((a, b) => b.오류수 - a.오류수 || b.주의수 - a.주의수 || a.branchName.localeCompare(b.branchName)),
+      총매출, 총영업이익,
+      평균이익률: 총매출 > 0 ? 총영업이익 / 총매출 : 0,
+      총미수금: rows.reduce((s, r) => s + (r.미수금 || 0), 0),
+      매출집계지점: withRev.length,
       분석완료지점: rows.filter((r) => r.분석됨).length,
       경고지점: rows.filter((r) => r.warnings.length > 0).length,
       오류지점: rows.filter((r) => r.오류수 > 0).length,
       주의지점: rows.filter((r) => r.오류수 === 0 && r.주의수 > 0).length,
+      주목지점: rows.filter((r) => r.flags.length > 0).sort((a, b) => b.flags.length - a.flags.length),
+      순위: {
+        매출: [...withRev].sort((a, b) => (b.매출 || 0) - (a.매출 || 0)).slice(0, 5),
+        이익률상위: [...marginRows].sort((a, b) => (b.이익률 || 0) - (a.이익률 || 0)).slice(0, 5),
+        이익률하위: [...marginRows].sort((a, b) => (a.이익률 || 0) - (b.이익률 || 0)).slice(0, 5),
+        인건비율: [...laborRows].sort((a, b) => (b.인건비율 || 0) - (a.인건비율 || 0)).slice(0, 5),
+      },
+      지출구조목록,
     };
   }, [allSubmissionsForMonth]);
 
   const list = fin.rows.filter((r) => (filter === 'error' ? r.오류수 > 0 : r.warnings.length > 0));
 
-  // 원화는 원 단위로 반올림해 표시 (일부 원본이 소수를 가져 합계까지 소수가 번지는 것 방지)
-  const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
+  const RankTable = ({ title, items, fmt }: { title: string; items: any[]; fmt: (r: any) => string }) => (
+    <div>
+      <p className="mb-2 text-sm font-semibold">{title}</p>
+      <ul className="space-y-1 text-sm">
+        {items.length === 0 && <li className="text-muted-foreground">데이터 없음</li>}
+        {items.map((r) => (
+          <li key={r.id} className="flex justify-between gap-2">
+            <span className="truncate">{r.branchName}</span>
+            <span className="shrink-0 font-medium tabular-nums">{fmt(r)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">재무 분석</h2>
-          <p className="text-sm text-muted-foreground">제출 파일에서 자동 추출·검증된 값입니다.</p>
+          <p className="text-sm text-muted-foreground">
+            제출 파일에서 자동 추출한 값입니다. 매출·영업이익은 정산기준(전월 16일~당월 15일) 통장 입·출금 기반 <b>근사치</b>입니다.
+          </p>
         </div>
         <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
           <SelectTrigger className="w-[160px]">
@@ -58,9 +121,7 @@ export default function FinancePage() {
           </SelectTrigger>
           <SelectContent>
             {months.map((m) => (
-              <SelectItem key={m.value} value={m.value}>
-                {m.label}
-              </SelectItem>
+              <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -72,24 +133,99 @@ export default function FinancePage() {
         </div>
       ) : (
         <>
+          {/* 전사 요약 */}
           <div className="grid gap-4 md:grid-cols-4">
             {[
-              { label: '총 지출', value: fin.총계.총지출 },
-              { label: '총 환불', value: fin.총계.환불 },
-              { label: '총 미수금', value: fin.총계.미수금 },
-              { label: '정산가능금액 합계', value: fin.총계.정산가능금액 },
+              { label: '매출 (근사)', value: won(fin.총매출) + '원' },
+              { label: '영업이익 (근사)', value: won(fin.총영업이익) + '원' },
+              { label: '평균 영업이익률', value: pct(fin.평균이익률) },
+              { label: '총 미수금', value: won(fin.총미수금) + '원' },
             ].map((c) => (
               <Card key={c.label}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium text-muted-foreground">{c.label}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-2xl font-bold">{won(c.value)}원</p>
+                  <p className="text-2xl font-bold">{c.value}</p>
                 </CardContent>
               </Card>
             ))}
           </div>
 
+          {/* 주목할 지점 (자동 인사이트 플래그) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>주목할 지점 ({fin.주목지점.length}곳)</CardTitle>
+              <CardDescription>영업적자·정산가능 음수·지출 미입력 등 재무상 눈여겨볼 지점입니다.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {fin.주목지점.length === 0 ? (
+                <p className="text-sm text-muted-foreground">특이사항이 없습니다. 👍</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {fin.주목지점.map((r) => (
+                    <div key={r.id} className="rounded-md border px-3 py-2">
+                      <span className="font-medium">{r.branchName}</span>
+                      <span className="ml-2 space-x-1">
+                        {r.flags.map((f) => (
+                          <span
+                            key={f}
+                            className={
+                              'rounded px-1.5 py-0.5 text-xs font-medium ' +
+                              (f === '영업적자' || f === '정산가능 음수'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                            }
+                          >
+                            {f}
+                          </span>
+                        ))}
+                      </span>
+                      {r.영업이익 != null && (
+                        <span className="ml-2 text-xs text-muted-foreground">영업이익 {won(r.영업이익)}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 순위 */}
+          <Card>
+            <CardHeader>
+              <CardTitle>지점 순위</CardTitle>
+              <CardDescription>매출 집계 {fin.매출집계지점}개 지점 기준.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+              <RankTable title="매출 상위" items={fin.순위.매출} fmt={(r) => won(r.매출)} />
+              <RankTable title="영업이익률 상위" items={fin.순위.이익률상위} fmt={(r) => pct(r.이익률)} />
+              <RankTable title="영업이익률 하위" items={fin.순위.이익률하위} fmt={(r) => pct(r.이익률)} />
+              <RankTable title="인건비 비율 상위" items={fin.순위.인건비율} fmt={(r) => pct(r.인건비율)} />
+            </CardContent>
+          </Card>
+
+          {/* 전사 지출 구조 */}
+          <Card>
+            <CardHeader>
+              <CardTitle>전사 지출 구조</CardTitle>
+              <CardDescription>지출내역서 대분류 합계 기준 비중입니다.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {fin.지출구조목록.slice(0, 10).map((c) => (
+                <div key={c.항목} className="flex items-center gap-3 text-sm">
+                  <span className="w-24 shrink-0 truncate">{c.항목}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded bg-muted">
+                    <div className="h-full rounded bg-primary" style={{ width: Math.max(2, c.비중 * 100) + '%' }} />
+                  </div>
+                  <span className="w-14 shrink-0 text-right tabular-nums">{pct(c.비중)}</span>
+                  <span className="w-32 shrink-0 text-right tabular-nums text-muted-foreground">{won(c.금액)}</span>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* 확인이 필요한 지점 (검증 경고) */}
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -105,26 +241,14 @@ export default function FinancePage() {
                   </CardDescription>
                 </div>
                 <div className="flex rounded-md border p-0.5 text-sm">
-                  <button
-                    onClick={() => setFilter('error')}
-                    className={'rounded px-3 py-1 ' + (filter === 'error' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
-                  >
-                    오류만
-                  </button>
-                  <button
-                    onClick={() => setFilter('all')}
-                    className={'rounded px-3 py-1 ' + (filter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
-                  >
-                    주의 포함
-                  </button>
+                  <button onClick={() => setFilter('error')} className={'rounded px-3 py-1 ' + (filter === 'error' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>오류만</button>
+                  <button onClick={() => setFilter('all')} className={'rounded px-3 py-1 ' + (filter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>주의 포함</button>
                 </div>
               </div>
             </CardHeader>
             <CardContent>
               {list.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {filter === 'error' ? '오류가 있는 지점이 없습니다. 👍' : '경고가 없습니다.'}
-                </p>
+                <p className="text-sm text-muted-foreground">{filter === 'error' ? '오류가 있는 지점이 없습니다. 👍' : '경고가 없습니다.'}</p>
               ) : (
                 <div className="space-y-2">
                   {list.map((r) => (
@@ -132,39 +256,17 @@ export default function FinancePage() {
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 hover:bg-muted/50">
                         <span className="font-semibold">{r.branchName}</span>
                         <span className="flex shrink-0 gap-1.5 text-xs font-medium">
-                          {r.오류수 > 0 && (
-                            <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                              오류 {r.오류수}
-                            </span>
-                          )}
-                          {r.주의수 > 0 && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-                              주의 {r.주의수}
-                            </span>
-                          )}
+                          {r.오류수 > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-700 dark:bg-red-950/40 dark:text-red-300">오류 {r.오류수}</span>}
+                          {r.주의수 > 0 && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">주의 {r.주의수}</span>}
                         </span>
                       </summary>
                       <ul className="space-y-1 border-t px-3 py-2">
-                        {r.warnings
-                          .slice()
-                          .sort((a: any, b: any) => (a.severity === '오류' ? 0 : 1) - (b.severity === '오류' ? 0 : 1))
-                          .map((w: any, i: number) => (
-                            <li key={i} className="flex items-start gap-2 text-sm">
-                              <span
-                                className={
-                                  'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
-                                  (w.severity === '오류'
-                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                                    : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
-                                }
-                              >
-                                {w.severity}
-                              </span>
-                              <span className="text-muted-foreground">
-                                [{w.file}] {w.message}
-                              </span>
-                            </li>
-                          ))}
+                        {r.warnings.slice().sort((a: any, b: any) => (a.severity === '오류' ? 0 : 1) - (b.severity === '오류' ? 0 : 1)).map((w: any, i: number) => (
+                          <li key={i} className="flex items-start gap-2 text-sm">
+                            <span className={'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' + (w.severity === '오류' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{w.severity}</span>
+                            <span className="text-muted-foreground">[{w.file}] {w.message}</span>
+                          </li>
+                        ))}
                       </ul>
                     </details>
                   ))}
@@ -173,6 +275,7 @@ export default function FinancePage() {
             </CardContent>
           </Card>
 
+          {/* 지점별 재무 요약 표 */}
           <details className="rounded-lg border bg-card">
             <summary className="cursor-pointer list-none px-6 py-4 font-semibold hover:bg-muted/50">
               지점별 재무 요약 펼치기 ({fin.분석완료지점}개 지점)
@@ -182,11 +285,11 @@ export default function FinancePage() {
                 <thead>
                   <tr className="border-b text-left">
                     <th className="py-2">지점</th>
-                    <th className="py-2 text-right">정산가능금액</th>
-                    <th className="py-2 text-right">총지출</th>
-                    <th className="py-2 text-right">환불</th>
+                    <th className="py-2 text-right">매출</th>
+                    <th className="py-2 text-right">영업이익</th>
+                    <th className="py-2 text-right">이익률</th>
                     <th className="py-2 text-right">미수금</th>
-                    <th className="py-2 text-right">지출-통장차이</th>
+                    <th className="py-2 text-right">정산가능금액</th>
                     <th className="py-2 text-center">경고</th>
                   </tr>
                 </thead>
@@ -194,13 +297,11 @@ export default function FinancePage() {
                   {fin.rows.map((r) => (
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="py-2 font-medium">{r.branchName}</td>
-                      <td className="py-2 text-right">{won(r.정산가능금액)}</td>
-                      <td className="py-2 text-right">{won(r.총지출)}</td>
-                      <td className="py-2 text-right">{won(r.환불)}</td>
-                      <td className="py-2 text-right">{won(r.미수금)}</td>
-                      <td className="py-2 text-right text-muted-foreground">
-                        {won(r.지출통장차이)}
-                      </td>
+                      <td className="py-2 text-right tabular-nums">{won(r.매출)}</td>
+                      <td className={'py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
+                      <td className="py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
+                      <td className="py-2 text-right tabular-nums">{won(r.미수금)}</td>
+                      <td className={'py-2 text-right tabular-nums ' + (r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '')}>{won(r.정산가능)}</td>
                       <td className="py-2 text-center">
                         {r.warnings.length === 0 ? (
                           <span className="text-muted-foreground">-</span>
