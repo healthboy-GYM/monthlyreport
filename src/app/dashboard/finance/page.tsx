@@ -33,7 +33,7 @@ function BranchDetailBody({ r }: { r: any }) {
   ];
   const 구조 = Object.entries((r.지출구조 || {}) as Record<string, number>).sort((a, b) => b[1] - a[1]).slice(0, 6);
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       {r.flags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {r.flags.map((f: string) => (
@@ -41,23 +41,26 @@ function BranchDetailBody({ r }: { r: any }) {
           ))}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+
+      {/* 지표: 셀 구분선이 있는 깔끔한 그리드 */}
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
         {metrics.map((m) => (
-          <div key={m.label} className="rounded-md border p-2.5">
+          <div key={m.label} className="bg-card p-3">
             <p className="text-xs text-muted-foreground">{m.label}</p>
-            <p className={'mt-0.5 text-sm font-semibold tabular-nums ' + (m.color || '')}>{m.value}</p>
+            <p className={'mt-1 whitespace-nowrap text-[15px] font-semibold tabular-nums ' + (m.color || '')}>{m.value}</p>
           </div>
         ))}
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+
+      <div className="grid gap-6 sm:grid-cols-2">
         {구조.length > 0 && (
           <div>
-            <p className="mb-1.5 text-sm font-semibold">지출 구조 (대분류)</p>
-            <div className="space-y-1">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">지출 구조 (대분류)</p>
+            <div className="space-y-1.5">
               {구조.map(([k, v]) => (
-                <div key={k} className="flex justify-between text-sm">
+                <div key={k} className="flex items-baseline justify-between gap-2 text-sm">
                   <span className="text-muted-foreground">{k}</span>
-                  <span className="tabular-nums">{won(v)}원</span>
+                  <span className="whitespace-nowrap tabular-nums">{won(v)}원</span>
                 </div>
               ))}
             </div>
@@ -65,11 +68,11 @@ function BranchDetailBody({ r }: { r: any }) {
         )}
         {r.warnings.length > 0 && (
           <div>
-            <p className="mb-1.5 text-sm font-semibold">검증 경고</p>
-            <ul className="space-y-1">
-              {r.warnings.map((w: any, i: number) => (
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">검증 경고 ({r.warnings.length})</p>
+            <ul className="space-y-1.5">
+              {r.warnings.slice().sort((a: any, b: any) => (a.severity === '오류' ? 0 : 1) - (b.severity === '오류' ? 0 : 1)).map((w: any, i: number) => (
                 <li key={i} className="flex items-start gap-2 text-sm">
-                  <span className={'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' + (w.severity === '오류' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{w.severity}</span>
+                  <span className={'mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' + (w.severity === '오류' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{w.severity}</span>
                   <span className="text-muted-foreground">[{w.file}] {w.message}</span>
                 </li>
               ))}
@@ -482,13 +485,13 @@ export default function FinancePage() {
 
       {/* 지점 상세 분석 모달 */}
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
           {detail && (
             <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  {detail.branchName}
-                  <span className="text-sm font-normal text-muted-foreground">· {currentMonth} 재무 상세</span>
+              <DialogHeader className="mb-1">
+                <DialogTitle className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-lg">{detail.branchName}</span>
+                  <span className="text-sm font-normal text-muted-foreground">{currentMonth} 재무 상세</span>
                 </DialogTitle>
               </DialogHeader>
               <BranchDetailBody r={detail} />
