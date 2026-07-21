@@ -15,24 +15,81 @@ const wonShort = (n: number | null | undefined) => {
   if (a >= 1e4) return s + Math.round(a / 1e4).toLocaleString() + '만';
   return s + Math.round(a).toLocaleString();
 };
+function MoM({ delta }: { delta: number | null }) {
+  if (delta == null) return <span className="text-xs text-muted-foreground">-</span>;
+  const up = delta >= 0;
+  return <span className={'text-xs font-medium ' + (up ? 'text-emerald-600' : 'text-red-600')}>{up ? '▲' : '▼'} {Math.abs(delta * 100).toFixed(0)}%</span>;
+}
+const worklogOf = (sub: any) => {
+  const w = sub?.analysis?.['업무일지'];
+  return w && w.양식 === 'ok' && typeof w.월매출 === 'number' ? w : null;
+};
 
 // 지점 매출 상세 (인라인 확장 본문)
-function SalesDetail({ r, avgMix }: { r: any; avgMix: Record<string, number> }) {
+function SalesDetail({ r, avgMix, month }: { r: any; avgMix: Record<string, number>; month: string }) {
   const maxDaily = Math.max(1, ...r.일별);
   const 종목합 = Object.values(r.종목별).reduce((a: number, b: any) => a + b, 0) as number;
   const 결제합 = Object.values(r.결제수단).reduce((a: number, b: any) => a + b, 0) as number;
   const 신규리뉴 = (r.신규 || 0) + (r.리뉴 || 0);
+
+  // 주중/주말 패턴 (일별 인덱스 = 해당 월 1일부터)
+  const [y, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const isWeekend = (i: number) => { const dow = new Date(y, m - 1, i + 1).getDay(); return dow === 0 || dow === 6; };
+  let wkT = 0, wkC = 0, weT = 0, weC = 0;
+  r.일별.forEach((v: number, i: number) => {
+    if (i + 1 > daysInMonth) return;
+    if (isWeekend(i)) { weT += v; weC++; } else { wkT += v; wkC++; }
+  });
+  const 주중평균 = wkC ? wkT / wkC : 0;
+  const 주말평균 = weC ? weT / weC : 0;
+
+  // 종목별 신규/리뉴 (금액 큰 순, 값 있는 것만)
+  const nr = Object.entries((r.종목신규리뉴 || {}) as Record<string, { 신규: number; 리뉴: number }>)
+    .map(([k, v]) => ({ k, 신규: v.신규 || 0, 리뉴: v.리뉴 || 0, 합: (v.신규 || 0) + (v.리뉴 || 0) }))
+    .filter((x) => x.합 > 0)
+    .sort((a, b) => b.합 - a.합);
+
   return (
     <div className="space-y-4">
-      {/* 일별 매출 추이 */}
+      {/* 일별 매출 추이 (주말=주황) */}
       <div>
-        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">일별 매출 추이</p>
+        <div className="mb-1.5 flex items-center justify-between">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">일별 매출 추이</p>
+          <p className="text-xs text-muted-foreground">
+            주중 평균 <b className="text-foreground">{wonShort(주중평균)}</b> · 주말 평균 <b className="text-foreground">{wonShort(주말평균)}</b>
+            {주중평균 > 0 && <span className="ml-1">(주말 {주말평균 >= 주중평균 ? '▲' : '▼'} {Math.abs(((주말평균 - 주중평균) / 주중평균) * 100).toFixed(0)}%)</span>}
+          </p>
+        </div>
         <div className="flex h-16 items-end gap-0.5">
           {r.일별.map((v: number, i: number) => (
-            <div key={i} className="flex-1 rounded-sm bg-primary/70" style={{ height: Math.max(2, (v / maxDaily) * 100) + '%' }} title={`${i + 1}일: ${won(v)}원`} />
+            <div key={i} className={'flex-1 rounded-sm ' + (isWeekend(i) ? 'bg-amber-400' : 'bg-primary/70')} style={{ height: Math.max(2, (v / maxDaily) * 100) + '%' }} title={`${i + 1}일${isWeekend(i) ? '(주말)' : ''}: ${won(v)}원`} />
           ))}
         </div>
+        <p className="mt-1 text-[11px] text-muted-foreground"><span className="inline-block h-2 w-2 rounded-sm bg-primary/70 align-middle" /> 주중 · <span className="inline-block h-2 w-2 rounded-sm bg-amber-400 align-middle" /> 주말</p>
       </div>
+
+      {/* 종목별 신규 vs 리뉴 */}
+      {nr.length > 0 && (
+        <div>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">종목별 신규 vs 리뉴</p>
+          <div className="space-y-1.5">
+            {nr.map((x) => (
+              <div key={x.k} className="text-sm">
+                <div className="flex justify-between">
+                  <span>{x.k}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">신규 {won(x.신규)} / 리뉴 {won(x.리뉴)}</span>
+                </div>
+                <div className="mt-0.5 flex h-2 overflow-hidden rounded bg-muted">
+                  <div className="h-full bg-blue-500" style={{ width: (x.합 ? (x.신규 / x.합) * 100 : 0) + '%' }} title={`신규 ${x.합 ? Math.round((x.신규 / x.합) * 100) : 0}%`} />
+                  <div className="h-full bg-emerald-500" style={{ width: (x.합 ? (x.리뉴 / x.합) * 100 : 0) + '%' }} title={`리뉴 ${x.합 ? Math.round((x.리뉴 / x.합) * 100) : 0}%`} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground"><span className="inline-block h-2 w-2 rounded-sm bg-blue-500 align-middle" /> 신규 · <span className="inline-block h-2 w-2 rounded-sm bg-emerald-500 align-middle" /> 리뉴</p>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         {/* 종목 구성 + 전사 평균 대비 */}
@@ -96,24 +153,29 @@ function SalesDetail({ r, avgMix }: { r: any; avgMix: Record<string, number> }) 
 }
 
 export default function SalesPage() {
-  const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
+  const { months, currentMonth, setCurrentMonth, prevByBranch, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [search, setSearch] = React.useState('');
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const data = React.useMemo(() => {
     const rows = allSubmissionsForMonth.map((sub: any) => {
-      const w = sub.analysis?.['업무일지'];
-      const ok = w && w.양식 === 'ok' && typeof w.월매출 === 'number';
+      const w = worklogOf(sub);
+      const ok = !!w;
+      const pw = worklogOf(prevByBranch?.get(sub.id));
+      const 전월매출 = pw ? pw.월매출 : null;
       return {
         id: sub.id,
         branchName: sub.branchName as string,
-        분석: !!ok,
-        사유: w?.사유 || (w ? '' : '업무일지 미분석'),
+        분석: ok,
+        사유: sub.analysis?.['업무일지']?.사유 || (sub.analysis?.['업무일지'] ? '' : '업무일지 미분석'),
         월매출: ok ? w.월매출 : null,
+        전월매출,
+        매출증감: ok && w.월매출 > 0 && 전월매출 != null && 전월매출 > 0 ? (w.월매출 - 전월매출) / 전월매출 : null,
         FC: ok ? (w.FC || 0) : null,
         PT: ok ? (w.PT || 0) : null,
         종목별: ok ? (w.종목별 || {}) : {},
+        종목신규리뉴: ok ? (w.종목신규리뉴 || {}) : {},
         결제수단: ok ? (w.결제수단 || {}) : {},
         신규: ok ? (w.신규 || 0) : null,
         리뉴: ok ? (w.리뉴 || 0) : null,
@@ -136,12 +198,17 @@ export default function SalesPage() {
     const avgMix: Record<string, number> = {};
     for (const [k, v] of Object.entries(mixAcc)) avgMix[k] = mixCount ? v / mixCount : 0;
 
+    // 전월 대비 (양월 모두 분석된 지점만 짝지어 비교)
+    let curM = 0, prevM = 0;
+    okRows.forEach((r) => { if (r.전월매출 != null) { curM += r.월매출; prevM += r.전월매출; } });
+    const 전사증감 = prevM > 0 ? (curM - prevM) / prevM : null;
+
     return {
       okRows: okRows.sort((a, b) => (b.월매출 || 0) - (a.월매출 || 0)),
       불일치: rows.filter((r) => !r.분석),
-      전사월매출, 전사FC, 전사PT, avgMix,
+      전사월매출, 전사FC, 전사PT, avgMix, 전사증감,
     };
-  }, [allSubmissionsForMonth]);
+  }, [allSubmissionsForMonth, prevByBranch]);
 
   const shown = data.okRows.filter((r) => !search.trim() || r.branchName.includes(search.trim()));
 
@@ -166,7 +233,7 @@ export default function SalesPage() {
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { label: '분석 매출 합계', value: wonShort(data.전사월매출) + '원' },
+              { label: '분석 매출 합계', value: wonShort(data.전사월매출) + '원', mom: data.전사증감 },
               { label: '회원권(FC) 매출', value: wonShort(data.전사FC) + '원' },
               { label: 'PT 매출', value: wonShort(data.전사PT) + '원' },
               { label: '분석 지점', value: `${data.okRows.length}곳`, sub: `양식불일치 ${data.불일치.length}곳` },
@@ -174,7 +241,11 @@ export default function SalesPage() {
               <Card key={c.label}>
                 <CardContent className="p-4">
                   <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums">{c.value}</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <p className="text-xl font-semibold tabular-nums">{c.value}</p>
+                    {c.mom != null && <MoM delta={c.mom} />}
+                  </div>
+                  {c.mom != null && <p className="mt-0.5 text-[11px] text-muted-foreground">전월 대비</p>}
                   {c.sub && <p className="mt-0.5 text-[11px] text-muted-foreground">{c.sub}</p>}
                 </CardContent>
               </Card>
@@ -203,6 +274,7 @@ export default function SalesPage() {
                       <tr className="border-b bg-card text-left text-xs text-muted-foreground">
                         <th className="px-3 py-2.5">지점</th>
                         <th className="px-3 py-2.5 text-right">월매출</th>
+                        <th className="px-3 py-2.5 text-right">전월비</th>
                         <th className="px-3 py-2.5 text-right">회원권/PT</th>
                         <th className="px-3 py-2.5 text-right">신규/리뉴</th>
                         <th className="px-3 py-2.5 text-left">종목 비중</th>
@@ -220,6 +292,7 @@ export default function SalesPage() {
                             <tr onClick={() => toggle(r.id)} className={'cursor-pointer border-b hover:bg-muted/50 ' + (open ? 'bg-muted/40' : '')}>
                               <td className="px-3 py-2 font-medium"><span className="mr-1 text-muted-foreground">{open ? '▾' : '▸'}</span>{r.branchName}</td>
                               <td className="px-3 py-2 text-right font-semibold tabular-nums">{won(r.월매출)}원</td>
+                              <td className="px-3 py-2 text-right"><MoM delta={r.매출증감} /></td>
                               <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
                                 {fcpt ? `${Math.round((r.FC / fcpt) * 100)} / ${Math.round((r.PT / fcpt) * 100)}%` : '-'}
                               </td>
@@ -232,7 +305,7 @@ export default function SalesPage() {
                             </tr>
                             {open && (
                               <tr className="border-b bg-muted/20">
-                                <td colSpan={5} className="px-4 py-3"><SalesDetail r={r} avgMix={data.avgMix} /></td>
+                                <td colSpan={6} className="px-4 py-3"><SalesDetail r={r} avgMix={data.avgMix} month={currentMonth} /></td>
                               </tr>
                             )}
                           </React.Fragment>

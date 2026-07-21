@@ -568,13 +568,27 @@ export function parseWorklogSales(buf: Buffer): ParseResult {
   if (cGolf > 0) 종목별['골프'] = maxC(cGolf);
   if (cGX > 0) 종목별['GX/기타'] = maxC(cGX);
 
-  // 신규/리뉴 (좌측 누적 섹션 3행 서브헤더, 월 누적 = 최댓값)
+  // 신규/리뉴 (좌측 누적 섹션 3행 서브헤더, 월 누적 = 최댓값) — 종목별로도 분리
   const dailyStart = Math.min(...[cHealth, cPila, cGolf, cGX, payStart].filter((x) => x > 0));
+  const 종목신규리뉴: Record<string, { 신규: number; 리뉴: number }> = {};
   let 신규 = 0, 리뉴 = 0;
+  let curCat = '';
   for (let c = 1; c < dailyStart; c++) {
     const sub = squash(at(ws, 3, c));
-    if (sub === '신규') 신규 += maxC(c);
-    else if (sub === '리뉴') 리뉴 += maxC(c);
+    const head = String(at(ws, 2, c) ?? '').trim();
+    if (head && !/합계|총/.test(head)) curCat = head; // 종목 헤더 갱신 (FC합계/총계는 제외)
+    const v = maxC(c);
+    if (sub === '신규') {
+      신규 += v;
+      if (curCat) { (종목신규리뉴[curCat] ||= { 신규: 0, 리뉴: 0 }).신규 += v; }
+    } else if (sub === '리뉴') {
+      리뉴 += v;
+      if (curCat) { (종목신규리뉴[curCat] ||= { 신규: 0, 리뉴: 0 }).리뉴 += v; }
+    }
+  }
+  for (const k of Object.keys(종목신규리뉴)) {
+    종목신규리뉴[k].신규 = Math.round(종목신규리뉴[k].신규);
+    종목신규리뉴[k].리뉴 = Math.round(종목신규리뉴[k].리뉴);
   }
 
   return {
@@ -588,6 +602,7 @@ export function parseWorklogSales(buf: Buffer): ParseResult {
       결제수단: { 현금: sumC(cCash), 영수: sumC(cReceipt), 계좌: sumC(cAccount), 카드: sumC(cCard) },
       신규: Math.round(신규),
       리뉴: Math.round(리뉴),
+      종목신규리뉴,
       일별,
     },
     warnings: [],
