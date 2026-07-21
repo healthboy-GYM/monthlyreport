@@ -495,8 +495,107 @@ export function parseSettlement(buf: Buffer): ParseResult {
   return { data, warnings };
 }
 
+// ================= 5) 업무일지 → 매출 분석 (보고용 시트) =================
+// '보고용' 시트: 좌측=누적(VAT제외), 우측 '1일 매출 현황(vat포함)' 섹션에
+//   종목별(헬스/필라/골프/GX)·결제수단(현금/영수/계좌/카드)·일일FC/일일PT·계(일별 총매출)
+//   신규/리뉴는 좌측 누적 섹션 3행 서브헤더에서 월 누적(최댓값)으로 산출.
+// 양식이 다르면 { 양식: '불일치' } 만 반환하고 스킵.
+export function parseWorklogSales(buf: Buffer): ParseResult {
+  let wb: XLSX.WorkBook;
+  try {
+    wb = XLSX.read(buf, { type: 'buffer' });
+  } catch (e: any) {
+    return { data: { 양식: '불일치', 사유: '파일 열기 실패(암호 등)' }, warnings: [] };
+  }
+  const sheetName = wb.SheetNames.find((s) => squash(s).includes('보고용'));
+  if (!sheetName) return { data: { 양식: '불일치', 사유: '보고용 시트 없음' }, warnings: [] };
+
+  const ws = wb.Sheets[sheetName];
+  const ref = ws['!ref'];
+  if (!ref) return { data: { 양식: '불일치', 사유: '빈 시트' }, warnings: [] };
+  const rg = XLSX.utils.decode_range(ref);
+  const maxCol = Math.min(rg.e.c + 1, 60);
+
+  const sumC = (c: number) => {
+    if (c < 1) return 0;
+    let s = 0;
+    for (let r = 4; r <= 34; r++) { const v = at(ws, r, c); if (typeof v === 'number') s += v; }
+    return Math.round(s);
+  };
+  const maxC = (c: number) => {
+    if (c < 1) return 0;
+    let m = 0;
+    for (let r = 4; r <= 34; r++) { const v = at(ws, r, c); if (typeof v === 'number' && v > m) m = v; }
+    return Math.round(m);
+  };
+  const h2 = (c: number) => squash(at(ws, 2, c));
+
+  // 일별 섹션 앵커: '일일FC'/'일일PT'/(오른쪽)'계' 로 우측 일별 블록을 식별
+  const findAny = (test: (t: string) => boolean) => { for (let c = 1; c <= maxCol; c++) if (test(h2(c))) return c; return -1; };
+  const cFC = findAny((t) => t === '일일FC');
+  const cPT = findAny((t) => t === '일일PT');
+  let cTotal = -1;
+  for (let c = maxCol; c >= 1; c--) if (h2(c) === '계') { cTotal = c; break; }
+  if (cTotal < 0 || (cFC < 0 && cPT < 0)) {
+    return { data: { 양식: '불일치', 사유: '일별 매출 헤더(계/FC/PT) 없음' }, warnings: [] };
+  }
+  const anchor = Math.min(...[cFC, cPT, cTotal].filter((x) => x > 0));
+
+  // limit 왼쪽에서 조건에 맞는 마지막(가장 오른쪽) 헤더 = 일별 섹션 쪽 컬럼
+  const lastBefore = (test: (t: string) => boolean, limit: number) => {
+    let found = -1;
+    for (let c = 1; c < limit; c++) if (test(h2(c))) found = c;
+    return found;
+  };
+  const cCash = lastBefore((t) => t === '현금', anchor);
+  const cReceipt = lastBefore((t) => t === '영수', anchor);
+  const cAccount = lastBefore((t) => t === '계좌', anchor);
+  const cCard = lastBefore((t) => t === '카드', anchor);
+  const payStart = Math.min(...[cCash, cReceipt, cAccount, cCard].filter((x) => x > 0).concat([anchor]));
+  const cHealth = lastBefore((t) => t === '헬스', payStart);
+  const cPila = lastBefore((t) => t === '필라', payStart);
+  const cGolf = lastBefore((t) => t === '골프', payStart);
+  const cGX = lastBefore((t) => t.startsWith('GX') || t.includes('기타'), payStart);
+
+  const 월매출 = sumC(cTotal); // 계는 일별 → 합계
+  const 일별: number[] = [];
+  for (let r = 4; r <= 34; r++) { const v = at(ws, r, cTotal); 일별.push(typeof v === 'number' ? Math.round(v) : 0); }
+
+  // 종목 컬럼은 누적(cumulative)이므로 월 매출 = 최종 누적값(maxC)
+  const 종목별: Record<string, number> = {};
+  if (cHealth > 0) 종목별['헬스'] = maxC(cHealth);
+  if (cPila > 0) 종목별['필라'] = maxC(cPila);
+  if (cGolf > 0) 종목별['골프'] = maxC(cGolf);
+  if (cGX > 0) 종목별['GX/기타'] = maxC(cGX);
+
+  // 신규/리뉴 (좌측 누적 섹션 3행 서브헤더, 월 누적 = 최댓값)
+  const dailyStart = Math.min(...[cHealth, cPila, cGolf, cGX, payStart].filter((x) => x > 0));
+  let 신규 = 0, 리뉴 = 0;
+  for (let c = 1; c < dailyStart; c++) {
+    const sub = squash(at(ws, 3, c));
+    if (sub === '신규') 신규 += maxC(c);
+    else if (sub === '리뉴') 리뉴 += maxC(c);
+  }
+
+  return {
+    data: {
+      양식: 'ok',
+      시트: sheetName,
+      월매출,
+      FC: sumC(cFC),
+      PT: sumC(cPT),
+      종목별,
+      결제수단: { 현금: sumC(cCash), 영수: sumC(cReceipt), 계좌: sumC(cAccount), 카드: sumC(cCard) },
+      신규: Math.round(신규),
+      리뉴: Math.round(리뉴),
+      일별,
+    },
+    warnings: [],
+  };
+}
+
 // ================= 라우터 =================
-export const PARSABLE_TYPES = ['지출내역서', '환불 리스트', '미수금 관리 내역', '정산표'] as const;
+export const PARSABLE_TYPES = ['지출내역서', '환불 리스트', '미수금 관리 내역', '정산표', '업무일지'] as const;
 
 /** 파일 종류에 맞는 파서를 실행. 지원하지 않는 종류면 null. */
 export function parseByFileType(fileType: string, buf: Buffer): ParseResult | null {
@@ -505,6 +604,7 @@ export function parseByFileType(fileType: string, buf: Buffer): ParseResult | nu
     case '환불 리스트': return parseRefund(buf);
     case '미수금 관리 내역': return parseReceivable(buf);
     case '정산표': return parseSettlement(buf);
+    case '업무일지': return parseWorklogSales(buf);
     default: return null;
   }
 }
