@@ -208,7 +208,7 @@ export function parseExpense(buf: Buffer): ParseResult {
     warnings.push({ file: '지출내역서', type: '기재누락', message: '지출 내역이 없습니다', severity: '오류' });
   }
 
-  return { data: { 총액: total, 건수: count, 대분류별: byCategory, 누락: missing }, warnings };
+  return { data: { 총액: Math.round(total), 건수: count, 대분류별: byCategory, 누락: missing }, warnings };
 }
 
 // ================= 2) 환불리스트 =================
@@ -277,7 +277,7 @@ export function parseRefund(buf: Buffer): ParseResult {
   // 거래표 합 vs 총합은 지점마다 입력 방식이 달라(요약만/거래표만) 경고하지 않는다.
 
   return {
-    data: { 종목별: byItem, 요약총합: summaryTotal, 거래합: rowSum, 건수: count, 누락: missing },
+    data: { 종목별: byItem, 요약총합: Math.round(summaryTotal), 거래합: Math.round(rowSum), 건수: count, 누락: missing },
     warnings,
   };
 }
@@ -347,7 +347,7 @@ export function parseReceivable(buf: Buffer): ParseResult {
     }
   }
 
-  data.총액 = (data.PT?.잔액 || 0) + (data.FC?.잔액 || 0);
+  data.총액 = Math.round((data.PT?.잔액 || 0) + (data.FC?.잔액 || 0));
   return { data, warnings };
 }
 
@@ -363,17 +363,19 @@ export function parseSettlement(buf: Buffer): ParseResult {
   const { maxRow, maxCol } = bounds(ws);
 
   // 고정 좌표 대신 라벨을 찾아 값을 읽는다 (지점·월별로 행이 밀려도 따라감)
+  // 원화 금액은 원 단위로 반올림 (일부 원본이 소수 formula 값을 가짐)
+  const R = (n: number) => Math.round(n);
   const data: any = {
     지점명: T(ws, 'B1'),
     정산기간: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산기간')),
     정산지급일: textByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산지급일')),
-    통장이월금: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장이월금')),
-    통장입금액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장입금')),
-    통장지출액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장지출')),
-    계좌잔액: numByLabel(ws, maxRow, maxCol, (t) => t === '계좌잔액'),
-    현금보유액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('현금보유')),
-    미납요금: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('미납요금')),
-    정산가능금액: numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산가능금액')),
+    통장이월금: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장이월금'))),
+    통장입금액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장입금'))),
+    통장지출액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('통장지출'))),
+    계좌잔액: R(numByLabel(ws, maxRow, maxCol, (t) => t === '계좌잔액')),
+    현금보유액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('현금보유'))),
+    미납요금: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('미납요금'))),
+    정산가능금액: R(numByLabel(ws, maxRow, maxCol, (t) => t.startsWith('정산가능금액'))),
   };
 
   for (const k of ['정산기간', '정산지급일']) {
@@ -520,5 +522,5 @@ export function expenseBankDiff(analysis: any): number | null {
   if (!expense || !settlement) return null;
   const profitShare = expense.대분류별?.['수익분배금'] || 0;
   const adjusted = (expense.총액 || 0) - profitShare;
-  return adjusted - (settlement.통장지출액 || 0);
+  return Math.round(adjusted - (settlement.통장지출액 || 0));
 }

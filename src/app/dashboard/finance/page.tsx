@@ -42,6 +42,9 @@ export default function FinancePage() {
 
   const list = fin.rows.filter((r) => (filter === 'error' ? r.오류수 > 0 : r.warnings.length > 0));
 
+  // 원화는 원 단위로 반올림해 표시 (일부 원본이 소수를 가져 합계까지 소수가 번지는 것 방지)
+  const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,7 +84,7 @@ export default function FinancePage() {
                   <CardTitle className="text-sm font-medium text-muted-foreground">{c.label}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-2xl font-bold">{c.value.toLocaleString()}원</p>
+                  <p className="text-2xl font-bold">{won(c.value)}원</p>
                 </CardContent>
               </Card>
             ))}
@@ -191,12 +194,12 @@ export default function FinancePage() {
                   {fin.rows.map((r) => (
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="py-2 font-medium">{r.branchName}</td>
-                      <td className="py-2 text-right">{r.정산가능금액 == null ? '-' : r.정산가능금액.toLocaleString()}</td>
-                      <td className="py-2 text-right">{r.총지출 == null ? '-' : r.총지출.toLocaleString()}</td>
-                      <td className="py-2 text-right">{r.환불 == null ? '-' : r.환불.toLocaleString()}</td>
-                      <td className="py-2 text-right">{r.미수금 == null ? '-' : r.미수금.toLocaleString()}</td>
+                      <td className="py-2 text-right">{won(r.정산가능금액)}</td>
+                      <td className="py-2 text-right">{won(r.총지출)}</td>
+                      <td className="py-2 text-right">{won(r.환불)}</td>
+                      <td className="py-2 text-right">{won(r.미수금)}</td>
                       <td className="py-2 text-right text-muted-foreground">
-                        {r.지출통장차이 == null ? '-' : r.지출통장차이.toLocaleString()}
+                        {won(r.지출통장차이)}
                       </td>
                       <td className="py-2 text-center">
                         {r.warnings.length === 0 ? (
