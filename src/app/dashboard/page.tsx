@@ -227,8 +227,13 @@ export default function DashboardPage() {
       },
       분석완료지점: rows.filter((r) => r.분석됨).length,
       경고지점: rows.filter((r) => r.warnings.length > 0).length,
+      오류지점: rows.filter((r) => r.오류수 > 0).length,
+      주의지점: rows.filter((r) => r.오류수 === 0 && r.주의수 > 0).length,
     };
   }, [allSubmissionsForMonth]);
+
+  // 재무 분석 탭: 경고 표시 범위 (기본은 오류 있는 지점만 — 주의는 양이 많아 접어둔다)
+  const [financeFilter, setFinanceFilter] = React.useState<'error' | 'all'>('error');
 
 
   const isLoading = branchesLoading || submissionsLoading || !currentMonth;
@@ -485,55 +490,100 @@ export default function DashboardPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>확인이 필요한 지점 ({financeSummary.경고지점}곳)</CardTitle>
-              <CardDescription>
-                제출 파일 자동 검증에서 이상이 발견된 항목입니다. 이 지점들만 확인하시면 됩니다.
-              </CardDescription>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>확인이 필요한 지점</CardTitle>
+                  <CardDescription className="mt-1">
+                    <span className="font-semibold text-red-600">오류 {financeSummary.오류지점}곳</span>
+                    {' · '}
+                    <span className="text-amber-600">주의 {financeSummary.주의지점}곳</span>
+                    {' · 정상 '}
+                    {financeSummary.분석완료지점 - financeSummary.경고지점}곳
+                    {` / 분석 ${financeSummary.분석완료지점}개 지점`}
+                  </CardDescription>
+                </div>
+                <div className="flex rounded-md border p-0.5 text-sm">
+                  <button
+                    onClick={() => setFinanceFilter('error')}
+                    className={'rounded px-3 py-1 ' + (financeFilter === 'error' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+                  >
+                    오류만
+                  </button>
+                  <button
+                    onClick={() => setFinanceFilter('all')}
+                    className={'rounded px-3 py-1 ' + (financeFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+                  >
+                    주의 포함
+                  </button>
+                </div>
+              </div>
             </CardHeader>
             <CardContent>
-              {financeSummary.경고지점 === 0 ? (
-                <p className="text-sm text-muted-foreground">경고가 없습니다.</p>
-              ) : (
-                <div className="space-y-3">
-                  {financeSummary.rows
-                    .filter((r) => r.warnings.length > 0)
-                    .map((r) => (
-                      <div key={r.id} className="rounded-md border p-3">
-                        <p className="font-semibold">{r.branchName}</p>
-                        <ul className="mt-1.5 space-y-1">
-                          {r.warnings.map((w: any, i: number) => (
-                            <li key={i} className="flex items-start gap-2 text-sm">
-                              <span
-                                className={
-                                  'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
-                                  (w.severity === '오류'
-                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                                    : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
-                                }
-                              >
-                                {w.severity}
+              {(() => {
+                const list = financeSummary.rows.filter((r) =>
+                  financeFilter === 'error' ? r.오류수 > 0 : r.warnings.length > 0
+                );
+                if (list.length === 0) {
+                  return (
+                    <p className="text-sm text-muted-foreground">
+                      {financeFilter === 'error' ? '오류가 있는 지점이 없습니다. 👍' : '경고가 없습니다.'}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="space-y-2">
+                    {list.map((r) => (
+                      <details key={r.id} className="rounded-md border" open={r.오류수 > 0 && list.length <= 5}>
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 hover:bg-muted/50">
+                          <span className="font-semibold">{r.branchName}</span>
+                          <span className="flex shrink-0 gap-1.5 text-xs font-medium">
+                            {r.오류수 > 0 && (
+                              <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                                오류 {r.오류수}
                               </span>
-                              <span className="text-muted-foreground">
-                                [{w.file}] {w.message}
+                            )}
+                            {r.주의수 > 0 && (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                                주의 {r.주의수}
                               </span>
-                            </li>
-                          ))}
+                            )}
+                          </span>
+                        </summary>
+                        <ul className="space-y-1 border-t px-3 py-2">
+                          {r.warnings
+                            .slice()
+                            .sort((a: any, b: any) => (a.severity === '오류' ? 0 : 1) - (b.severity === '오류' ? 0 : 1))
+                            .map((w: any, i: number) => (
+                              <li key={i} className="flex items-start gap-2 text-sm">
+                                <span
+                                  className={
+                                    'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
+                                    (w.severity === '오류'
+                                      ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                                  }
+                                >
+                                  {w.severity}
+                                </span>
+                                <span className="text-muted-foreground">
+                                  [{w.file}] {w.message}
+                                </span>
+                              </li>
+                            ))}
                         </ul>
-                      </div>
+                      </details>
                     ))}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>지점별 재무 요약</CardTitle>
-              <CardDescription>
-                제출 파일에서 자동 추출된 값입니다. (분석 완료 {financeSummary.분석완료지점}개 지점)
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
+          <details className="rounded-lg border bg-card">
+            <summary className="cursor-pointer list-none px-6 py-4 font-semibold hover:bg-muted/50">
+              지점별 재무 요약 펼치기 ({financeSummary.분석완료지점}개 지점)
+            </summary>
+            <div className="overflow-x-auto px-6 pb-6">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left">
@@ -575,8 +625,8 @@ export default function DashboardPage() {
                   ))}
                 </tbody>
               </table>
-            </CardContent>
-          </Card>
+            </div>
+          </details>
         </TabsContent>
       </Tabs>
       <AlertDialog open={showStartMonthDialog} onOpenChange={setShowStartMonthDialog}>
