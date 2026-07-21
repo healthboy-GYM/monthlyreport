@@ -3,7 +3,11 @@ import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader2, ChevronDown, Table2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Loader2, ChevronDown, Table2, RefreshCw } from 'lucide-react';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { useFirebaseApp } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 
 const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
@@ -110,6 +114,35 @@ export default function FinancePage() {
   const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
   const [detail, setDetail] = React.useState<any | null>(null);
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const app = useFirebaseApp();
+  const { toast } = useToast();
+  const [reanalyzing, setReanalyzing] = React.useState(false);
+  const [progress, setProgress] = React.useState(0);
+
+  const runReanalyze = async () => {
+    if (!app || !currentMonth || reanalyzing) return;
+    setReanalyzing(true);
+    setProgress(0);
+    try {
+      const fn = httpsCallable(getFunctions(app, 'us-central1'), 'reanalyzeMonth');
+      let offset = 0;
+      let total = 0;
+      // done까지 배치 반복 (타임아웃 방지)
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const res: any = (await fn({ month: currentMonth, offset })).data;
+        total = res.total || 0;
+        offset = res.nextOffset;
+        setProgress(total ? Math.min(100, Math.round((offset / total) * 100)) : 100);
+        if (res.done) break;
+      }
+      toast({ title: '재분석 완료', description: `${currentMonth} · ${total}개 지점을 다시 분석했습니다.` });
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: '재분석 실패', description: e?.message || '오류가 발생했습니다.' });
+    } finally {
+      setReanalyzing(false);
+    }
+  };
   const toggleExpand = (id: string) =>
     setExpanded((s) => {
       const n = new Set(s);
@@ -288,16 +321,25 @@ export default function FinancePage() {
             정산표 기반 매출·영업이익 <b>근사치</b>입니다.
           </p>
         </div>
-        <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="월 선택" />
-          </SelectTrigger>
-          <SelectContent>
-            {months.map((m) => (
-              <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={runReanalyze} disabled={reanalyzing || isLoading} title="이 달 제출 파일을 다시 파싱해 분석을 갱신합니다">
+            {reanalyzing ? (
+              <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" />재분석 {progress}%</>
+            ) : (
+              <><RefreshCw className="mr-1.5 h-4 w-4" />재분석</>
+            )}
+          </Button>
+          <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="월 선택" />
+            </SelectTrigger>
+            <SelectContent>
+              {months.map((m) => (
+                <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {isLoading ? (

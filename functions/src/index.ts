@@ -1642,3 +1642,84 @@ export const updateSubmissionStatus = onDocumentUpdated(
   }
 );
 
+
+
+/**
+ * 관리자 재분석 버튼: 선택한 월의 제출 파일을 다시 파싱해 analysis를 갱신한다.
+ * 파서 로직을 개선한 뒤 기존 제출분에 소급 적용할 때 사용 (지점 재제출은 트리거로 자동 반영됨).
+ * 타임아웃 방지를 위해 지점 배치(offset) 단위로 처리하며, 프론트가 done까지 반복 호출한다.
+ */
+export const reanalyzeMonth = https.onCall(
+  { memory: '1GiB', timeoutSeconds: 300 },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+    const adminDoc = await db.collection('admins').doc(uid).get();
+    if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+      throw new https.HttpsError('permission-denied', '관리자만 실행할 수 있습니다.');
+    }
+
+    const month = String(request.data?.month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new https.HttpsError('invalid-argument', '월 형식(YYYY-MM)이 올바르지 않습니다.');
+    const offset = Math.max(0, Number(request.data?.offset) || 0);
+    const BATCH = 8;
+
+    const bucket = admin.storage().bucket();
+    const [files] = await bucket.getFiles({ prefix: `submissions/${month}/` });
+
+    // 지점별 최신 파일 (종류별) 수집
+    const groups = new Map<string, Map<string, any>>();
+    for (const f of files) {
+      const p = f.name.split('/');
+      if (p.length < 5 || p[0] !== 'submissions' || p[1] !== month) continue;
+      const [, , branchId, fileType, filename] = p;
+      if (!(PARSABLE_TYPES as readonly string[]).includes(fileType)) continue;
+      if (!/\.xlsx?$/i.test(filename)) continue;
+      if (!groups.has(branchId)) groups.set(branchId, new Map());
+      groups.get(branchId)!.set(fileType, f); // 뒤 = 최신
+    }
+
+    const branchIds = [...groups.keys()].sort();
+    const slice = branchIds.slice(offset, offset + BATCH);
+    let processed = 0, skipped = 0, failed = 0;
+
+    for (const branchId of slice) {
+      const byType = groups.get(branchId)!;
+      const subRef = db.collection('submissions').doc(month).collection('data').doc(branchId);
+      const snap = await subRef.get();
+      if (!snap.exists) { skipped++; continue; }
+      const analysis: any = { ...(snap.data()?.analysis || {}) };
+      let parsedAny = false;
+      for (const [fileType, f] of byType) {
+        try {
+          const [buf] = await f.download();
+          const res = parseByFileType(fileType, buf);
+          if (!res) continue;
+          analysis[fileType] = { ...res.data, warnings: res.warnings, updatedAt: admin.firestore.Timestamp.now() };
+          parsedAny = true;
+        } catch (e) { failed++; }
+      }
+      if (!parsedAny) { skipped++; continue; }
+
+      const allWarnings: any[] = [];
+      for (const t of PARSABLE_TYPES) {
+        const w = analysis?.[t]?.warnings;
+        if (Array.isArray(w)) allWarnings.push(...w);
+      }
+      allWarnings.push(...crossValidate(analysis));
+      const update: any = {
+        analysis,
+        analysisWarnings: allWarnings,
+        analysisExpenseBankDiff: expenseBankDiff(analysis),
+        analysisUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      const 정산인원 = analysis?.['정산표']?.정산인원;
+      if (Array.isArray(정산인원)) update.shareholders = 정산인원.map((x: any) => ({ name: x.이름, amount: x.금액 }));
+      await subRef.update(update);
+      processed++;
+    }
+
+    const nextOffset = offset + slice.length;
+    return { total: branchIds.length, processed, skipped, failed, nextOffset, done: nextOffset >= branchIds.length };
+  }
+);
