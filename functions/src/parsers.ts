@@ -265,20 +265,16 @@ export function parseRefund(buf: Buffer): ParseResult {
       });
     }
   }
-  if (Math.abs(itemSum - summaryTotal) >= 1) {
+  // 종목별 합 vs 총합: 같은 파일 안의 자기모순이므로 진짜 오류로 경고.
+  // (단, 총합이 0이면 요약 미입력이므로 검증 생략)
+  if (summaryTotal > 0 && Math.abs(itemSum - summaryTotal) >= 1) {
     warnings.push({
       file: '환불리스트', type: '교차검증',
       message: `종목별 합(${itemSum.toLocaleString()}) ≠ 총합(${summaryTotal.toLocaleString()})`,
       severity: '오류',
     });
   }
-  if (Math.abs(rowSum - summaryTotal) >= 1) {
-    warnings.push({
-      file: '환불리스트', type: '교차검증',
-      message: `거래표 합(${rowSum.toLocaleString()}) ≠ 총합(${summaryTotal.toLocaleString()})`,
-      severity: '오류',
-    });
-  }
+  // 거래표 합 vs 총합은 지점마다 입력 방식이 달라(요약만/거래표만) 경고하지 않는다.
 
   return {
     data: { 종목별: byItem, 요약총합: summaryTotal, 거래합: rowSum, 건수: count, 누락: missing },
@@ -449,15 +445,36 @@ export function parseSettlement(buf: Buffer): ParseResult {
 
   // 최종 정산이 없는 지점도 정상이므로 배분표 부재는 경고하지 않는다.
 
-  // 고정비 납부 여부 (헤더 행 제외)
+  // ----- 고정비 납부 여부: '납부여부' 헤더를 찾아 열을 판정 (고정 좌표 사용 금지) -----
+  // 지점마다 표기가 달라(완납/o/O/○/Y…) '완납이 아니면 미납'으로 보면 오탐이 폭증한다.
+  // 따라서 '명시적으로 미납으로 적힌 것'만 경고한다.
+  const isUnpaid = (s: string) => /^(미납|미|x|X|×|아니오|N)$/.test(s.trim());
+
   const 미납: any[] = [];
-  for (let r = 14; r <= 29; r++) {
-    const item = T(ws, `F${r}`);
-    const status = T(ws, `G${r}`);
-    const amount = N(ws, `H${r}`);
-    if (!item || item === '구분') continue;
-    if (!status || status === '납부여부') continue;
-    if (status !== '완납') 미납.push({ 항목: item, 상태: status, 미납금액: amount });
+  const hdr = findLabel(ws, maxRow, maxCol, (t) => t === '납부여부');
+  if (hdr) {
+    let 구분Col = -1, 금액Col = -1;
+    for (let cc = 1; cc <= maxCol; cc++) {
+      const t = squash(at(ws, hdr.r, cc));
+      if (t === '구분') 구분Col = cc;
+      if (t === '미납금액') 금액Col = cc;
+    }
+    if (구분Col < 0) 구분Col = hdr.c - 1; // 보통 '납부여부' 바로 왼쪽이 '구분'
+
+    let blank = 0;
+    for (let r = hdr.r + 1; r <= maxRow; r++) {
+      const item = String(at(ws, r, 구분Col) ?? '').trim();
+      const status = String(at(ws, r, hdr.c) ?? '').trim();
+      if (!item && !status) {
+        if (++blank >= 5) break;
+        continue;
+      }
+      blank = 0;
+      if (!item || squash(item) === '구분') continue;
+      if (/^-?[\d.,]+$/.test(item)) continue;           // 숫자가 항목 자리에 오면 열 오판정 → 건너뜀
+      if (!isUnpaid(status)) continue;                  // 명시적 미납만 경고
+      미납.push({ 항목: item, 상태: status, 미납금액: 금액Col > 0 ? num(at(ws, r, 금액Col)) : 0 });
+    }
   }
   data.고정비_미납 = 미납;
   for (const m of 미납) {
@@ -486,24 +503,22 @@ export function parseByFileType(fileType: string, buf: Buffer): ParseResult | nu
 }
 
 /**
- * 파일 간 교차검증 (모든 파싱 결과가 모였을 때 실행)
- * 확정 규칙: 지출내역서 총액 − 수익분배금 = 정산표 통장지출액
+ * 파일 간 교차검증.
+ *
+ * 주의: "지출총액 − 수익분배금 = 통장지출액"은 지점마다 현금지출·시점 차이로
+ * 정확히 맞지 않는다(실측 결과 대부분 불일치). 따라서 경고로 띄우지 않고,
+ * 차이 금액을 참고 정보(대시보드 표시용)로만 계산해 둔다.
  */
-export function crossValidate(analysis: any): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
+export function crossValidate(_analysis: any): ParseWarning[] {
+  return [];
+}
+
+/** 지출총액 − 수익분배금 과 통장지출액의 차이 (참고용, 경고 아님) */
+export function expenseBankDiff(analysis: any): number | null {
   const expense = analysis?.['지출내역서'];
   const settlement = analysis?.['정산표'];
-  if (expense && settlement) {
-    const profitShare = expense.대분류별?.['수익분배금'] || 0;
-    const adjusted = (expense.총액 || 0) - profitShare;
-    const bankOut = settlement.통장지출액 || 0;
-    if (Math.abs(adjusted - bankOut) >= 1) {
-      warnings.push({
-        file: '교차검증', type: '교차검증',
-        message: `지출총액-수익분배금(${adjusted.toLocaleString()}) ≠ 정산표 통장지출액(${bankOut.toLocaleString()})`,
-        severity: '오류',
-      });
-    }
-  }
-  return warnings;
+  if (!expense || !settlement) return null;
+  const profitShare = expense.대분류별?.['수익분배금'] || 0;
+  const adjusted = (expense.총액 || 0) - profitShare;
+  return adjusted - (settlement.통장지출액 || 0);
 }

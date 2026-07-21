@@ -5,7 +5,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
-import { parseByFileType, crossValidate, PARSABLE_TYPES } from './parsers';
+import { parseByFileType, crossValidate, expenseBankDiff, PARSABLE_TYPES } from './parsers';
 import * as admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
@@ -353,6 +353,7 @@ export const parseSubmittedFile = onObjectFinalized(
         const update: any = {
           analysis,
           analysisWarnings: allWarnings,
+          analysisExpenseBankDiff: expenseBankDiff(analysis),
           analysisUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         };
 

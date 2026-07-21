@@ -204,6 +204,7 @@ export default function DashboardPage() {
         지출건수: a['지출내역서']?.건수 ?? null,
         환불: a['환불 리스트']?.요약총합 ?? null,
         미수금: a['미수금 관리 내역']?.총액 ?? null,
+        지출통장차이: typeof sub.analysisExpenseBankDiff === 'number' ? sub.analysisExpenseBankDiff : null,
         warnings,
         오류수: warnings.filter((w) => w.severity === '오류').length,
         주의수: warnings.filter((w) => w.severity === '주의').length,
@@ -541,6 +542,7 @@ export default function DashboardPage() {
                     <th className="py-2 text-right">총지출</th>
                     <th className="py-2 text-right">환불</th>
                     <th className="py-2 text-right">미수금</th>
+                    <th className="py-2 text-right">지출-통장차이</th>
                     <th className="py-2 text-center">경고</th>
                   </tr>
                 </thead>
@@ -556,6 +558,9 @@ export default function DashboardPage() {
                       </td>
                       <td className="py-2 text-right">{r.환불 == null ? '-' : r.환불.toLocaleString()}</td>
                       <td className="py-2 text-right">{r.미수금 == null ? '-' : r.미수금.toLocaleString()}</td>
+                      <td className={'py-2 text-right ' + (r.지출통장차이 != null && Math.abs(r.지출통장차이) >= 1 ? 'text-muted-foreground' : '')}>
+                        {r.지출통장차이 == null ? '-' : r.지출통장차이.toLocaleString()}
+                      </td>
                       <td className="py-2 text-center">
                         {r.warnings.length === 0 ? (
                           <span className="text-muted-foreground">-</span>
