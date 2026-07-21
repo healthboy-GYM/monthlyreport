@@ -23,6 +23,28 @@ export default function FinancePage() {
   const [filter, setFilter] = React.useState<'error' | 'all'>('error');
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
+  const [focusId, setFocusId] = React.useState<string | null>(null);
+
+  // 상세표의 경고 클릭 → '확인이 필요한 지점'의 해당 지점으로 스크롤 + 펼침
+  const focusWarning = (r: any) => {
+    if (!r.warnings || r.warnings.length === 0) return;
+    if (r.오류수 === 0) setFilter('all'); // 주의만 있는 지점도 목록에 보이도록
+    setFocusId(r.id);
+  };
+  React.useEffect(() => {
+    if (!focusId) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.getElementById('warn-' + focusId) as HTMLDetailsElement | null;
+      if (el) {
+        el.open = true;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('ring-2', 'ring-primary');
+        setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1600);
+      }
+      setFocusId(null);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusId, filter]);
 
   const fin = React.useMemo(() => {
     const rows = allSubmissionsForMonth.map((sub: any) => {
@@ -295,7 +317,7 @@ export default function FinancePage() {
               ) : (
                 <div className="space-y-2">
                   {list.map((r) => (
-                    <details key={r.id} className="rounded-md border" open={r.오류수 > 0 && list.length <= 5}>
+                    <details key={r.id} id={'warn-' + r.id} className="scroll-mt-20 rounded-md border transition-all" open={r.오류수 > 0 && list.length <= 5}>
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 hover:bg-muted/50">
                         <span className="font-semibold">{r.branchName}</span>
                         <span className="flex shrink-0 gap-1.5 text-xs font-medium">
@@ -367,10 +389,15 @@ export default function FinancePage() {
                         {r.warnings.length === 0 ? (
                           <span className="text-muted-foreground">-</span>
                         ) : (
-                          <span className="space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => focusWarning(r)}
+                            title="경고 상세 보기"
+                            className="space-x-1 rounded px-1 hover:underline"
+                          >
                             {r.오류수 > 0 && <span className="font-semibold text-red-600">오류 {r.오류수}</span>}
                             {r.주의수 > 0 && <span className="text-amber-600">주의 {r.주의수}</span>}
-                          </span>
+                          </button>
                         )}
                       </td>
                     </tr>
