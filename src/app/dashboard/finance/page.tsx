@@ -19,34 +19,81 @@ const wonShort = (n: number | null | undefined) => {
   return s + Math.round(a).toLocaleString();
 };
 
+// 지점 재무 상세 본문 (모달 / 인라인 확장에서 공용)
+function BranchDetailBody({ r }: { r: any }) {
+  const metrics = [
+    { label: '매출 (근사)', value: won(r.매출) + '원' },
+    { label: '영업이익 (근사)', value: won(r.영업이익) + '원', color: r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : r.영업이익 != null ? 'text-emerald-600' : '' },
+    { label: '영업이익률', value: r.이익률 == null ? '-' : pct(r.이익률) },
+    { label: '총지출', value: won(r.총지출) + '원' },
+    { label: '인건비', value: won(r.인건비) + '원' + (r.인건비율 != null ? ` (${pct(r.인건비율)})` : '') },
+    { label: '환불', value: won(r.환불) + '원' },
+    { label: '미수금', value: won(r.미수금) + '원' },
+    { label: '정산가능금액', value: won(r.정산가능) + '원', color: r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '' },
+  ];
+  const 구조 = Object.entries((r.지출구조 || {}) as Record<string, number>).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return (
+    <div className="space-y-3">
+      {r.flags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {r.flags.map((f: string) => (
+            <span key={f} className={'rounded px-2 py-0.5 text-xs font-medium ' + (f === '영업적자' || f === '정산가능 음수' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{f}</span>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {metrics.map((m) => (
+          <div key={m.label} className="rounded-md border p-2.5">
+            <p className="text-xs text-muted-foreground">{m.label}</p>
+            <p className={'mt-0.5 text-sm font-semibold tabular-nums ' + (m.color || '')}>{m.value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {구조.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">지출 구조 (대분류)</p>
+            <div className="space-y-1">
+              {구조.map(([k, v]) => (
+                <div key={k} className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">{k}</span>
+                  <span className="tabular-nums">{won(v)}원</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {r.warnings.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">검증 경고</p>
+            <ul className="space-y-1">
+              {r.warnings.map((w: any, i: number) => (
+                <li key={i} className="flex items-start gap-2 text-sm">
+                  <span className={'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' + (w.severity === '오류' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{w.severity}</span>
+                  <span className="text-muted-foreground">[{w.file}] {w.message}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function FinancePage() {
   const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [filter, setFilter] = React.useState<'error' | 'all'>('error');
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
-  const [focusId, setFocusId] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<any | null>(null);
-
-  // 상세표의 경고 클릭 → '확인이 필요한 지점'의 해당 지점으로 스크롤 + 펼침
-  const focusWarning = (r: any) => {
-    if (!r.warnings || r.warnings.length === 0) return;
-    if (r.오류수 === 0) setFilter('all'); // 주의만 있는 지점도 목록에 보이도록
-    setFocusId(r.id);
-  };
-  React.useEffect(() => {
-    if (!focusId) return;
-    const raf = requestAnimationFrame(() => {
-      const el = document.getElementById('warn-' + focusId) as HTMLDetailsElement | null;
-      if (el) {
-        el.open = true;
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.add('ring-2', 'ring-primary');
-        setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1600);
-      }
-      setFocusId(null);
+  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const toggleExpand = (id: string) =>
+    setExpanded((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
     });
-    return () => cancelAnimationFrame(raf);
-  }, [focusId, filter]);
 
   const fin = React.useMemo(() => {
     const rows = allSubmissionsForMonth.map((sub: any) => {
@@ -387,35 +434,44 @@ export default function FinancePage() {
                   {tableRows.length === 0 && (
                     <tr><td colSpan={tableCols.length} className="py-4 text-center text-muted-foreground">검색 결과가 없습니다.</td></tr>
                   )}
-                  {tableRows.map((r) => (
-                    <tr key={r.id} className="border-b last:border-0">
-                      <td className="px-3 py-2 font-medium">
-                        <button type="button" onClick={() => setDetail(r)} className="hover:text-primary hover:underline" title="상세 분석 보기">
-                          {r.branchName}
-                        </button>
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{won(r.매출)}</td>
-                      <td className={'px-3 py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{won(r.미수금)}</td>
-                      <td className={'px-3 py-2 text-right tabular-nums ' + (r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '')}>{won(r.정산가능)}</td>
-                      <td className="px-3 py-2 text-center">
-                        {r.warnings.length === 0 ? (
-                          <span className="text-muted-foreground">-</span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => focusWarning(r)}
-                            title="경고 상세 보기"
-                            className="space-x-1 rounded px-1 hover:underline"
-                          >
-                            {r.오류수 > 0 && <span className="font-semibold text-red-600">오류 {r.오류수}</span>}
-                            {r.주의수 > 0 && <span className="text-amber-600">주의 {r.주의수}</span>}
-                          </button>
+                  {tableRows.map((r) => {
+                    const open = expanded.has(r.id);
+                    return (
+                      <React.Fragment key={r.id}>
+                        <tr
+                          onClick={() => toggleExpand(r.id)}
+                          className={'cursor-pointer border-b hover:bg-muted/50 ' + (open ? 'bg-muted/40' : '')}
+                        >
+                          <td className="px-3 py-2 font-medium">
+                            <span className="mr-1 inline-block text-muted-foreground">{open ? '▾' : '▸'}</span>
+                            {r.branchName}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{won(r.매출)}</td>
+                          <td className={'px-3 py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{won(r.미수금)}</td>
+                          <td className={'px-3 py-2 text-right tabular-nums ' + (r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '')}>{won(r.정산가능)}</td>
+                          <td className="px-3 py-2 text-center">
+                            {r.warnings.length === 0 ? (
+                              <span className="text-muted-foreground">-</span>
+                            ) : (
+                              <span className="space-x-1">
+                                {r.오류수 > 0 && <span className="font-semibold text-red-600">오류 {r.오류수}</span>}
+                                {r.주의수 > 0 && <span className="text-amber-600">주의 {r.주의수}</span>}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr className="border-b bg-muted/20">
+                            <td colSpan={tableCols.length} className="px-4 py-3">
+                              <BranchDetailBody r={r} />
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
               </div>
@@ -435,82 +491,7 @@ export default function FinancePage() {
                   <span className="text-sm font-normal text-muted-foreground">· {currentMonth} 재무 상세</span>
                 </DialogTitle>
               </DialogHeader>
-
-              {detail.flags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {detail.flags.map((f: string) => (
-                    <span
-                      key={f}
-                      className={
-                        'rounded px-2 py-0.5 text-xs font-medium ' +
-                        (f === '영업적자' || f === '정산가능 음수'
-                          ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
-                      }
-                    >
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { label: '매출 (근사)', value: won(detail.매출) + '원' },
-                  { label: '영업이익 (근사)', value: won(detail.영업이익) + '원', color: detail.영업이익 != null && detail.영업이익 < 0 ? 'text-red-600' : detail.영업이익 != null ? 'text-emerald-600' : '' },
-                  { label: '영업이익률', value: detail.이익률 == null ? '-' : pct(detail.이익률) },
-                  { label: '총지출', value: won(detail.총지출) + '원' },
-                  { label: '인건비', value: won(detail.인건비) + '원' + (detail.인건비율 != null ? ` (${pct(detail.인건비율)})` : '') },
-                  { label: '환불', value: won(detail.환불) + '원' },
-                  { label: '미수금', value: won(detail.미수금) + '원' },
-                  { label: '정산가능금액', value: won(detail.정산가능) + '원', color: detail.정산가능 != null && detail.정산가능 < 0 ? 'text-red-600' : '' },
-                ].map((m) => (
-                  <div key={m.label} className="rounded-md border p-2.5">
-                    <p className="text-xs text-muted-foreground">{m.label}</p>
-                    <p className={'mt-0.5 text-base font-semibold tabular-nums ' + (m.color || '')}>{m.value}</p>
-                  </div>
-                ))}
-              </div>
-
-              {Object.keys(detail.지출구조).length > 0 && (
-                <div>
-                  <p className="mb-1.5 text-sm font-semibold">지출 구조 (대분류)</p>
-                  <div className="space-y-1">
-                    {Object.entries(detail.지출구조 as Record<string, number>)
-                      .sort((a, b) => b[1] - a[1])
-                      .slice(0, 6)
-                      .map(([k, v]) => (
-                        <div key={k} className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">{k}</span>
-                          <span className="tabular-nums">{won(v)}원</span>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              )}
-
-              {detail.warnings.length > 0 && (
-                <div>
-                  <p className="mb-1.5 text-sm font-semibold">검증 경고</p>
-                  <ul className="space-y-1">
-                    {detail.warnings.map((w: any, i: number) => (
-                      <li key={i} className="flex items-start gap-2 text-sm">
-                        <span
-                          className={
-                            'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
-                            (w.severity === '오류'
-                              ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
-                          }
-                        >
-                          {w.severity}
-                        </span>
-                        <span className="text-muted-foreground">[{w.file}] {w.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <BranchDetailBody r={detail} />
             </>
           )}
         </DialogContent>
