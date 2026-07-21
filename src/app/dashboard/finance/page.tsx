@@ -188,7 +188,16 @@ export default function FinancePage() {
     const marginRows = withRev.filter((r) => r.이익률 != null);
     const laborRows = rows.filter((r) => r.인건비율 != null);
 
+    // 실제 정산기간 (정산표에 적힌 값 중 최빈값)
+    const periods: Record<string, number> = {};
+    allSubmissionsForMonth.forEach((sub: any) => {
+      const p = sub.analysis?.['정산표']?.정산기간;
+      if (p) periods[p] = (periods[p] || 0) + 1;
+    });
+    const 정산기간 = Object.entries(periods).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+
     return {
+      정산기간,
       rows: rows.sort((a, b) => b.오류수 - a.오류수 || b.주의수 - a.주의수 || a.branchName.localeCompare(b.branchName)),
       총매출, 총영업이익, 전월총매출, 전월총영업이익,
       매출증감: 전월총매출 > 0 ? (총매출 - 전월총매출) / 전월총매출 : null,
@@ -272,8 +281,11 @@ export default function FinancePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">재무 분석</h2>
-          <p className="text-sm text-muted-foreground">
-            제출 파일에서 자동 추출한 값입니다. 매출·영업이익은 정산기준(전월 16일~당월 15일) 통장 입·출금 기반 <b>근사치</b>입니다.
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {fin.정산기간 ? (
+              <>정산기간 <b className="text-foreground">{fin.정산기간.replace(/-/g, ' ~ ')}</b> · </>
+            ) : null}
+            정산표 기반 매출·영업이익 <b>근사치</b>입니다.
           </p>
         </div>
         <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
