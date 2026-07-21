@@ -3,7 +3,7 @@ import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader2 } from 'lucide-react';
+import { Loader2, ChevronDown, Table2 } from 'lucide-react';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 
 const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
@@ -401,9 +401,18 @@ export default function FinancePage() {
           </Card>
 
           {/* 지점별 재무 요약 표 */}
-          <details className="rounded-lg border bg-card">
-            <summary className="cursor-pointer list-none px-6 py-4 font-semibold hover:bg-muted/50">
-              지점별 재무 요약 펼치기 ({fin.분석완료지점}개 지점)
+          <details className="group rounded-lg border-2 bg-card transition-colors hover:border-primary/40">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-5 py-4 hover:bg-muted/50">
+              <span className="flex items-center gap-2 font-semibold">
+                <Table2 className="h-5 w-5 text-primary" />
+                지점별 재무 요약
+                <span className="text-sm font-normal text-muted-foreground">· {fin.분석완료지점}개 지점 전체 보기</span>
+              </span>
+              <span className="flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground group-open:bg-primary/10 group-open:text-primary">
+                <span className="group-open:hidden">펼치기</span>
+                <span className="hidden group-open:inline">접기</span>
+                <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </span>
             </summary>
             <div className="px-6 pb-6">
               <input
