@@ -321,16 +321,16 @@ export default function FinancePage() {
                 placeholder="지점 검색"
                 className="mb-3 w-full max-w-xs rounded-md border bg-background px-3 py-1.5 text-sm"
               />
-              <div className="overflow-x-auto">
+              <div className="max-h-[70vh] overflow-auto rounded-md border">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-left">
+                  <tr className="text-left">
                     {tableCols.map((c) => (
                       <th
                         key={c.k}
                         onClick={() => toggleSort(c.k, c.num)}
                         className={
-                          'cursor-pointer select-none py-2 hover:text-foreground ' +
+                          'sticky top-0 z-10 cursor-pointer select-none border-b bg-card px-3 py-2.5 hover:text-foreground ' +
                           (c.align === 'right' ? 'text-right' : c.align === 'center' ? 'text-center' : '') +
                           (sort.key === c.k ? ' text-foreground' : ' text-muted-foreground')
                         }
@@ -347,13 +347,13 @@ export default function FinancePage() {
                   )}
                   {tableRows.map((r) => (
                     <tr key={r.id} className="border-b last:border-0">
-                      <td className="py-2 font-medium">{r.branchName}</td>
-                      <td className="py-2 text-right tabular-nums">{won(r.매출)}</td>
-                      <td className={'py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
-                      <td className="py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
-                      <td className="py-2 text-right tabular-nums">{won(r.미수금)}</td>
-                      <td className={'py-2 text-right tabular-nums ' + (r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '')}>{won(r.정산가능)}</td>
-                      <td className="py-2 text-center">
+                      <td className="px-3 py-2 font-medium">{r.branchName}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{won(r.매출)}</td>
+                      <td className={'px-3 py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{won(r.미수금)}</td>
+                      <td className={'px-3 py-2 text-right tabular-nums ' + (r.정산가능 != null && r.정산가능 < 0 ? 'text-red-600' : '')}>{won(r.정산가능)}</td>
+                      <td className="px-3 py-2 text-center">
                         {r.warnings.length === 0 ? (
                           <span className="text-muted-foreground">-</span>
                         ) : (
