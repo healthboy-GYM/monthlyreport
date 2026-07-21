@@ -12,7 +12,7 @@ import {
   SidebarTrigger,
   SidebarInset,
 } from '@/components/ui/sidebar';
-import { Home, LogOut, Building, Settings, HelpCircle } from 'lucide-react';
+import { Home, LogOut, Building, Settings, HelpCircle, Users, LineChart } from 'lucide-react';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
 import { UserNav } from '@/components/UserNav';
@@ -86,6 +86,22 @@ export default function DashboardLayout({
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname === '/dashboard/shareholders'}>
+                    <Link href="/dashboard/shareholders">
+                      <Users />
+                      주주 정산
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname === '/dashboard/finance'}>
+                    <Link href="/dashboard/finance">
+                      <LineChart />
+                      재무 분석
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={pathname.startsWith('/dashboard/settings')}>
                     <Link href="/dashboard/settings">
