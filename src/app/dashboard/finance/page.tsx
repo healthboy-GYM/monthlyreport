@@ -18,6 +18,24 @@ const wonShort = (n: number | null | undefined) => {
   if (a >= 1e4) return s + Math.round(a / 1e4).toLocaleString() + '만';
   return s + Math.round(a).toLocaleString();
 };
+// 제출 문서에서 매출·영업이익 추출 (현재/전월 공용)
+function salesOf(sub: any): { 매출: number | null; 영업이익: number | null } {
+  const s = sub?.analysis?.['정산표'] || {};
+  const 매출 = numOr(s.매출) ?? (numOr(s.통장입금액) != null ? Math.abs(s.통장입금액) : null);
+  const 지출 = numOr(s.통장지출액) != null ? Math.abs(s.통장지출액) : null;
+  const 영업이익 = numOr(s.영업이익) ?? (매출 != null && 지출 != null ? 매출 - 지출 : null);
+  return { 매출, 영업이익 };
+}
+// 전월 대비 증감률 뱃지
+function MoM({ delta }: { delta: number | null }) {
+  if (delta == null) return null;
+  const up = delta >= 0;
+  return (
+    <span className={'text-xs font-medium ' + (up ? 'text-emerald-600' : 'text-red-600')}>
+      {up ? '▲' : '▼'} {Math.abs(delta * 100).toFixed(0)}%
+    </span>
+  );
+}
 
 // 지점 재무 상세 본문 (모달 / 인라인 확장에서 공용)
 function BranchDetailBody({ r }: { r: any }) {
@@ -85,8 +103,9 @@ function BranchDetailBody({ r }: { r: any }) {
 }
 
 export default function FinancePage() {
-  const { months, currentMonth, setCurrentMonth, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
+  const { months, currentMonth, setCurrentMonth, prevMonth, prevByBranch, allSubmissionsForMonth, isLoading } = useMonthlySubmissions();
   const [filter, setFilter] = React.useState<'error' | 'all'>('error');
+  const [showAllNotable, setShowAllNotable] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
   const [detail, setDetail] = React.useState<any | null>(null);
@@ -111,6 +130,11 @@ export default function FinancePage() {
         numOr(s.영업이익) ?? (매출 != null && 통장지출 != null ? 매출 - 통장지출 : null);
       const 이익률 = 매출 != null && 매출 > 0 && 영업이익 != null && 통장지출 ? 영업이익 / 매출 : null;
 
+      // 전월 대비
+      const prev = salesOf(prevByBranch?.get(sub.id));
+      const 전월매출 = prev.매출;
+      const 매출증감 = 매출 != null && 매출 > 0 && 전월매출 != null && 전월매출 > 0 ? (매출 - 전월매출) / 전월매출 : null;
+
       const 총지출 = numOr(a['지출내역서']?.총액);
       const 인건비 = numOr(a['지출내역서']?.대분류별?.['인건비']) ?? 0;
       const 인건비율 = 총지출 && 총지출 > 0 && 인건비 > 0 ? 인건비 / 총지출 : null;
@@ -125,11 +149,13 @@ export default function FinancePage() {
       if (매출 != null && 매출 > 0 && 통장지출 === 0) flags.push('지출 미입력');
       else if (영업이익 != null && 영업이익 < 0) flags.push('영업적자');
       if (정산가능 != null && 정산가능 < 0) flags.push('정산가능 음수');
+      if (매출증감 != null && Math.abs(매출증감) >= 0.5) flags.push('매출 급변');
 
       return {
         id: sub.id,
         branchName: sub.branchName as string,
         매출, 통장지출, 영업이익, 이익률, 총지출, 인건비, 인건비율, 정산가능, 미수금, 환불, 지출구조,
+        전월매출, 매출증감,
         지출통장차이: numOr(sub.analysisExpenseBankDiff),
         flags,
         warnings,
@@ -142,6 +168,13 @@ export default function FinancePage() {
     const withRev = rows.filter((r) => r.매출 != null && r.매출 > 0);
     const 총매출 = withRev.reduce((s, r) => s + (r.매출 || 0), 0);
     const 총영업이익 = withRev.reduce((s, r) => s + (r.영업이익 || 0), 0);
+    // 전월 동일 지점 기준 합계 (증감률 계산용)
+    let 전월총매출 = 0, 전월총영업이익 = 0;
+    withRev.forEach((r) => {
+      const p = salesOf(prevByBranch?.get(r.id));
+      if (p.매출) 전월총매출 += p.매출;
+      if (p.영업이익 != null) 전월총영업이익 += p.영업이익;
+    });
 
     // 전사 지출 구조 (대분류 합계)
     const 지출구조: Record<string, number> = {};
@@ -157,7 +190,9 @@ export default function FinancePage() {
 
     return {
       rows: rows.sort((a, b) => b.오류수 - a.오류수 || b.주의수 - a.주의수 || a.branchName.localeCompare(b.branchName)),
-      총매출, 총영업이익,
+      총매출, 총영업이익, 전월총매출, 전월총영업이익,
+      매출증감: 전월총매출 > 0 ? (총매출 - 전월총매출) / 전월총매출 : null,
+      영업이익증감: 전월총영업이익 !== 0 ? (총영업이익 - 전월총영업이익) / Math.abs(전월총영업이익) : null,
       평균이익률: 총매출 > 0 ? 총영업이익 / 총매출 : 0,
       총미수금: rows.reduce((s, r) => s + (r.미수금 || 0), 0),
       매출집계지점: withRev.length,
@@ -174,7 +209,7 @@ export default function FinancePage() {
       },
       지출구조목록,
     };
-  }, [allSubmissionsForMonth]);
+  }, [allSubmissionsForMonth, prevByBranch]);
 
   const list = fin.rows.filter((r) => (filter === 'error' ? r.오류수 > 0 : r.warnings.length > 0));
 
@@ -209,20 +244,28 @@ export default function FinancePage() {
     });
   }, [fin.rows, search, sort]);
 
-  const RankTable = ({ title, items, fmt }: { title: string; items: any[]; fmt: (r: any) => string }) => (
-    <div>
-      <p className="mb-2 text-sm font-semibold">{title}</p>
-      <ul className="space-y-1 text-sm">
-        {items.length === 0 && <li className="text-muted-foreground">데이터 없음</li>}
-        {items.map((r) => (
-          <li key={r.id} className="flex justify-between gap-2">
-            <span className="truncate">{r.branchName}</span>
-            <span className="shrink-0 font-medium tabular-nums">{fmt(r)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const RankTable = ({ title, items, fmt, val, bar = 'bg-primary' }: { title: string; items: any[]; fmt: (r: any) => string; val: (r: any) => number; bar?: string }) => {
+    const max = Math.max(1, ...items.map((r) => Math.abs(val(r))));
+    return (
+      <div>
+        <p className="mb-2 text-sm font-semibold">{title}</p>
+        <ul className="space-y-2 text-sm">
+          {items.length === 0 && <li className="text-muted-foreground">데이터 없음</li>}
+          {items.map((r) => (
+            <li key={r.id}>
+              <div className="flex justify-between gap-2">
+                <span className="truncate">{r.branchName}</span>
+                <span className="shrink-0 font-medium tabular-nums">{fmt(r)}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted">
+                <div className={'h-full rounded ' + bar} style={{ width: Math.max(3, (Math.abs(val(r)) / max) * 100) + '%' }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -254,18 +297,22 @@ export default function FinancePage() {
           {/* 전사 요약 */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { label: '매출', sub: '근사', value: wonShort(fin.총매출) + '원' },
-              { label: '영업이익', sub: '근사', value: wonShort(fin.총영업이익) + '원', color: fin.총영업이익 >= 0 ? 'text-emerald-600' : 'text-red-600' },
+              { label: '매출', sub: '근사', value: wonShort(fin.총매출) + '원', mom: fin.매출증감 },
+              { label: '영업이익', sub: '근사', value: wonShort(fin.총영업이익) + '원', color: fin.총영업이익 >= 0 ? 'text-emerald-600' : 'text-red-600', mom: fin.영업이익증감 },
               { label: '평균 영업이익률', value: pct(fin.평균이익률), color: fin.평균이익률 >= 0 ? 'text-emerald-600' : 'text-red-600' },
               { label: '총 미수금', value: wonShort(fin.총미수금) + '원' },
-            ].map((c) => (
+            ].map((c: any) => (
               <Card key={c.label}>
                 <CardContent className="p-4">
                   <p className="text-xs font-medium text-muted-foreground">
                     {c.label}
                     {c.sub && <span className="ml-1 opacity-60">· {c.sub}</span>}
                   </p>
-                  <p className={'mt-1 text-xl font-semibold tabular-nums ' + (c.color || '')}>{c.value}</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <p className={'text-xl font-semibold tabular-nums ' + (c.color || '')}>{c.value}</p>
+                    {c.mom != null && <MoM delta={c.mom} />}
+                  </div>
+                  {c.mom != null && <p className="mt-0.5 text-[11px] text-muted-foreground">전월 대비 ({prevMonth})</p>}
                 </CardContent>
               </Card>
             ))}
@@ -281,37 +328,46 @@ export default function FinancePage() {
               {fin.주목지점.length === 0 ? (
                 <p className="text-sm text-muted-foreground">특이사항이 없습니다. 👍</p>
               ) : (
-                <div className="flex flex-wrap gap-2">
-                  {fin.주목지점.map((r) => (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {(showAllNotable ? fin.주목지점 : fin.주목지점.slice(0, 8)).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setDetail(r)}
+                        title="상세 분석 보기"
+                        className="rounded-md border px-3 py-2 text-left transition-colors hover:border-primary hover:bg-muted/50"
+                      >
+                        <span className="font-medium">{r.branchName}</span>
+                        <span className="ml-2 space-x-1">
+                          {r.flags.map((f) => (
+                            <span
+                              key={f}
+                              className={
+                                'rounded px-1.5 py-0.5 text-xs font-medium ' +
+                                (f === '영업적자' || f === '정산가능 음수'
+                                  ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                  : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                              }
+                            >
+                              {f}
+                            </span>
+                          ))}
+                        </span>
+                        {r.매출증감 != null && <span className="ml-2"><MoM delta={r.매출증감} /></span>}
+                      </button>
+                    ))}
+                  </div>
+                  {fin.주목지점.length > 8 && (
                     <button
-                      key={r.id}
                       type="button"
-                      onClick={() => setDetail(r)}
-                      title="상세 분석 보기"
-                      className="rounded-md border px-3 py-2 text-left transition-colors hover:border-primary hover:bg-muted/50"
+                      onClick={() => setShowAllNotable((v) => !v)}
+                      className="mt-3 text-sm font-medium text-primary hover:underline"
                     >
-                      <span className="font-medium">{r.branchName}</span>
-                      <span className="ml-2 space-x-1">
-                        {r.flags.map((f) => (
-                          <span
-                            key={f}
-                            className={
-                              'rounded px-1.5 py-0.5 text-xs font-medium ' +
-                              (f === '영업적자' || f === '정산가능 음수'
-                                ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
-                            }
-                          >
-                            {f}
-                          </span>
-                        ))}
-                      </span>
-                      {r.영업이익 != null && (
-                        <span className="ml-2 text-xs text-muted-foreground">영업이익 {wonShort(r.영업이익)}원</span>
-                      )}
+                      {showAllNotable ? '접기' : `더보기 (+${fin.주목지점.length - 8}곳)`}
                     </button>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
@@ -323,10 +379,10 @@ export default function FinancePage() {
               <CardDescription>매출 집계 {fin.매출집계지점}개 지점 기준.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-              <RankTable title="매출 상위" items={fin.순위.매출} fmt={(r) => wonShort(r.매출)+"원"} />
-              <RankTable title="영업이익률 상위" items={fin.순위.이익률상위} fmt={(r) => pct(r.이익률)} />
-              <RankTable title="영업이익률 하위" items={fin.순위.이익률하위} fmt={(r) => pct(r.이익률)} />
-              <RankTable title="인건비 비율 상위" items={fin.순위.인건비율} fmt={(r) => pct(r.인건비율)} />
+              <RankTable title="매출 상위" items={fin.순위.매출} val={(r) => r.매출 || 0} fmt={(r) => wonShort(r.매출) + '원'} />
+              <RankTable title="영업이익률 상위" items={fin.순위.이익률상위} val={(r) => r.이익률 || 0} fmt={(r) => pct(r.이익률)} bar="bg-emerald-500" />
+              <RankTable title="영업이익률 하위" items={fin.순위.이익률하위} val={(r) => r.이익률 || 0} fmt={(r) => pct(r.이익률)} bar="bg-red-500" />
+              <RankTable title="인건비 비율 상위" items={fin.순위.인건비율} val={(r) => r.인건비율 || 0} fmt={(r) => pct(r.인건비율)} bar="bg-amber-500" />
             </CardContent>
           </Card>
 

@@ -53,10 +53,30 @@ export function useMonthlySubmissions() {
     });
   }, [activeBranches, submissions, currentMonth]);
 
+  // 전월 (월 비교용)
+  const prevMonth = React.useMemo(() => {
+    if (!currentMonth) return '';
+    const [y, m] = currentMonth.split('-').map(Number);
+    let py = y, pm = m - 1;
+    if (pm < 1) { pm = 12; py = y - 1; }
+    return `${py}-${String(pm).padStart(2, '0')}`;
+  }, [currentMonth]);
+  const prevQuery = React.useMemo(
+    () => (db && prevMonth ? query(collection(db, 'submissions', prevMonth, 'data')) : null),
+    [db, prevMonth]
+  );
+  const { data: prevSubmissions } = useCollection<Submission>(prevQuery);
+  const prevByBranch = React.useMemo(
+    () => new Map((prevSubmissions || []).map((s) => [s.id, s])),
+    [prevSubmissions]
+  );
+
   return {
     months,
     currentMonth,
     setCurrentMonth,
+    prevMonth,
+    prevByBranch,
     branches,
     activeBranches,
     submissions,
