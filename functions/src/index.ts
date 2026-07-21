@@ -34,6 +34,7 @@ const fileRequirements: Record<FileType, { type: 'min' | 'exact'; value: number;
 
 admin.initializeApp();
 const db = admin.firestore();
+db.settings({ ignoreUndefinedProperties: true }); // 파서 결과의 undefined 필드 무시
 const storage = admin.storage();
 
 

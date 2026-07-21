@@ -707,7 +707,7 @@ function parseWorklogReport(wb: XLSX.WorkBook): ParseResult {
       신규: Math.round(신규),
       리뉴: Math.round(리뉴),
       인원,
-      미수금: 미수금 != null ? Math.round(미수금) : undefined,
+      미수금: 미수금 != null ? Math.round(미수금) : null,
       일별: [],
     },
     warnings: [],

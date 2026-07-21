@@ -34,6 +34,7 @@ admin.initializeApp({
   storageBucket: BUCKET,
 });
 const db = admin.firestore();
+db.settings({ ignoreUndefinedProperties: true });
 
 async function main() {
   console.log(`대상 월: ${months.join(', ')}`);
