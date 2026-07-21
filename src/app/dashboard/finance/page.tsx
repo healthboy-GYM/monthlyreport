@@ -2,6 +2,7 @@
 import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2 } from 'lucide-react';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
 
@@ -24,6 +25,7 @@ export default function FinancePage() {
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<{ key: string; dir: 'asc' | 'desc' }>({ key: '매출', dir: 'desc' });
   const [focusId, setFocusId] = React.useState<string | null>(null);
+  const [detail, setDetail] = React.useState<any | null>(null);
 
   // 상세표의 경고 클릭 → '확인이 필요한 지점'의 해당 지점으로 스크롤 + 펼침
   const focusWarning = (r: any) => {
@@ -65,6 +67,8 @@ export default function FinancePage() {
 
       const 정산가능 = numOr(s.정산가능금액);
       const 미수금 = numOr(a['미수금 관리 내역']?.총액);
+      const 환불 = numOr(a['환불 리스트']?.요약총합);
+      const 지출구조: Record<string, number> = a['지출내역서']?.대분류별 || {};
 
       // 자동 인사이트 플래그
       const flags: string[] = [];
@@ -75,7 +79,7 @@ export default function FinancePage() {
       return {
         id: sub.id,
         branchName: sub.branchName as string,
-        매출, 통장지출, 영업이익, 이익률, 총지출, 인건비, 인건비율, 정산가능, 미수금,
+        매출, 통장지출, 영업이익, 이익률, 총지출, 인건비, 인건비율, 정산가능, 미수금, 환불, 지출구조,
         지출통장차이: numOr(sub.analysisExpenseBankDiff),
         flags,
         warnings,
@@ -229,7 +233,13 @@ export default function FinancePage() {
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {fin.주목지점.map((r) => (
-                    <div key={r.id} className="rounded-md border px-3 py-2">
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setDetail(r)}
+                      title="상세 분석 보기"
+                      className="rounded-md border px-3 py-2 text-left transition-colors hover:border-primary hover:bg-muted/50"
+                    >
                       <span className="font-medium">{r.branchName}</span>
                       <span className="ml-2 space-x-1">
                         {r.flags.map((f) => (
@@ -249,7 +259,7 @@ export default function FinancePage() {
                       {r.영업이익 != null && (
                         <span className="ml-2 text-xs text-muted-foreground">영업이익 {wonShort(r.영업이익)}원</span>
                       )}
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -379,7 +389,11 @@ export default function FinancePage() {
                   )}
                   {tableRows.map((r) => (
                     <tr key={r.id} className="border-b last:border-0">
-                      <td className="px-3 py-2 font-medium">{r.branchName}</td>
+                      <td className="px-3 py-2 font-medium">
+                        <button type="button" onClick={() => setDetail(r)} className="hover:text-primary hover:underline" title="상세 분석 보기">
+                          {r.branchName}
+                        </button>
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">{won(r.매출)}</td>
                       <td className={'px-3 py-2 text-right tabular-nums ' + (r.영업이익 != null && r.영업이익 < 0 ? 'text-red-600' : '')}>{won(r.영업이익)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{r.이익률 == null ? '-' : pct(r.이익률)}</td>
@@ -409,6 +423,98 @@ export default function FinancePage() {
           </details>
         </>
       )}
+
+      {/* 지점 상세 분석 모달 */}
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          {detail && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  {detail.branchName}
+                  <span className="text-sm font-normal text-muted-foreground">· {currentMonth} 재무 상세</span>
+                </DialogTitle>
+              </DialogHeader>
+
+              {detail.flags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.flags.map((f: string) => (
+                    <span
+                      key={f}
+                      className={
+                        'rounded px-2 py-0.5 text-xs font-medium ' +
+                        (f === '영업적자' || f === '정산가능 음수'
+                          ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                      }
+                    >
+                      {f}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { label: '매출 (근사)', value: won(detail.매출) + '원' },
+                  { label: '영업이익 (근사)', value: won(detail.영업이익) + '원', color: detail.영업이익 != null && detail.영업이익 < 0 ? 'text-red-600' : detail.영업이익 != null ? 'text-emerald-600' : '' },
+                  { label: '영업이익률', value: detail.이익률 == null ? '-' : pct(detail.이익률) },
+                  { label: '총지출', value: won(detail.총지출) + '원' },
+                  { label: '인건비', value: won(detail.인건비) + '원' + (detail.인건비율 != null ? ` (${pct(detail.인건비율)})` : '') },
+                  { label: '환불', value: won(detail.환불) + '원' },
+                  { label: '미수금', value: won(detail.미수금) + '원' },
+                  { label: '정산가능금액', value: won(detail.정산가능) + '원', color: detail.정산가능 != null && detail.정산가능 < 0 ? 'text-red-600' : '' },
+                ].map((m) => (
+                  <div key={m.label} className="rounded-md border p-2.5">
+                    <p className="text-xs text-muted-foreground">{m.label}</p>
+                    <p className={'mt-0.5 text-base font-semibold tabular-nums ' + (m.color || '')}>{m.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              {Object.keys(detail.지출구조).length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-sm font-semibold">지출 구조 (대분류)</p>
+                  <div className="space-y-1">
+                    {Object.entries(detail.지출구조 as Record<string, number>)
+                      .sort((a, b) => b[1] - a[1])
+                      .slice(0, 6)
+                      .map(([k, v]) => (
+                        <div key={k} className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">{k}</span>
+                          <span className="tabular-nums">{won(v)}원</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {detail.warnings.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-sm font-semibold">검증 경고</p>
+                  <ul className="space-y-1">
+                    {detail.warnings.map((w: any, i: number) => (
+                      <li key={i} className="flex items-start gap-2 text-sm">
+                        <span
+                          className={
+                            'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ' +
+                            (w.severity === '오류'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')
+                          }
+                        >
+                          {w.severity}
+                        </span>
+                        <span className="text-muted-foreground">[{w.file}] {w.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
