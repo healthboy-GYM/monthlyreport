@@ -52,7 +52,8 @@ function SalesDetail({ r, avgMix, month }: { r: any; avgMix: Record<string, numb
 
   return (
     <div className="space-y-4">
-      {/* 일별 매출 추이 (주말=주황) */}
+      {/* 일별 매출 추이 (주말=주황) — 일별 데이터가 있는 양식만 */}
+      {r.일별.length > 0 && (
       <div>
         <div className="mb-1.5 flex items-center justify-between">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">일별 매출 추이</p>
@@ -68,6 +69,7 @@ function SalesDetail({ r, avgMix, month }: { r: any; avgMix: Record<string, numb
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground"><span className="inline-block h-2 w-2 rounded-sm bg-primary/70 align-middle" /> 주중 · <span className="inline-block h-2 w-2 rounded-sm bg-amber-400 align-middle" /> 주말</p>
       </div>
+      )}
 
       {/* 종목별 신규 vs 리뉴 */}
       {nr.length > 0 && (
@@ -146,6 +148,21 @@ function SalesDetail({ r, avgMix, month }: { r: any; avgMix: Record<string, numb
               <div className="flex justify-between"><span className="text-muted-foreground">리뉴</span><span className="tabular-nums">{won(r.리뉴)}원 ({신규리뉴 ? Math.round((r.리뉴 / 신규리뉴) * 100) : 0}%)</span></div>
             </div>
           </div>
+          {r.인원 && (r.인원.FC || r.인원.PT) && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">등록 인원</p>
+              <div className="text-sm">
+                {r.인원.FC && <div className="flex justify-between"><span className="text-muted-foreground">FC</span><span className="tabular-nums">신규 {r.인원.FC.신규} / 리뉴 {r.인원.FC.리뉴}명</span></div>}
+                {r.인원.PT && <div className="flex justify-between"><span className="text-muted-foreground">PT</span><span className="tabular-nums">신규 {r.인원.PT.신규} / 리뉴 {r.인원.PT.리뉴}명</span></div>}
+              </div>
+            </div>
+          )}
+          {r.미수금 != null && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">미수금(당일)</p>
+              <p className="text-sm tabular-nums">{won(r.미수금)}원</p>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -179,6 +196,8 @@ export default function SalesPage() {
         결제수단: ok ? (w.결제수단 || {}) : {},
         신규: ok ? (w.신규 || 0) : null,
         리뉴: ok ? (w.리뉴 || 0) : null,
+        인원: ok ? (w.인원 || null) : null,
+        미수금: ok ? (w.미수금 ?? null) : null,
         일별: ok ? (w.일별 || []) : [],
       };
     });

@@ -507,9 +507,15 @@ export function parseWorklogSales(buf: Buffer): ParseResult {
   } catch (e: any) {
     return { data: { 양식: '불일치', 사유: '파일 열기 실패(암호 등)' }, warnings: [] };
   }
-  const sheetName = wb.SheetNames.find((s) => squash(s).includes('보고용'));
-  if (!sheetName) return { data: { 양식: '불일치', 사유: '보고용 시트 없음' }, warnings: [] };
+  const has = (kw: string) => wb.SheetNames.some((s) => squash(s).includes(kw));
+  if (has('보고용')) return parseWorklogBogo(wb);
+  if (has('일일매출') || has('매출보고')) return parseWorklogReport(wb);
+  return { data: { 양식: '불일치', 사유: '매출 시트(보고용/일일매출보고) 없음' }, warnings: [] };
+}
 
+// (A) '보고용' 시트 양식 파서 (좌측 누적 + 우측 일별 섹션)
+function parseWorklogBogo(wb: XLSX.WorkBook): ParseResult {
+  const sheetName = wb.SheetNames.find((s) => squash(s).includes('보고용'))!;
   const ws = wb.Sheets[sheetName];
   const ref = ws['!ref'];
   if (!ref) return { data: { 양식: '불일치', 사유: '빈 시트' }, warnings: [] };
@@ -604,6 +610,102 @@ export function parseWorklogSales(buf: Buffer): ParseResult {
       리뉴: Math.round(리뉴),
       종목신규리뉴,
       일별,
+    },
+    warnings: [],
+  };
+}
+
+// (B) '일일매출보고' 라벨 기반 파서 (일자별 시트형 업무일지)
+// A열 라벨 / B열 값. '1.FC','2.PT+PP','3.TOTAL' 및 종목별 신규/리뉴/총 을 라벨로 추출.
+function parseWorklogReport(wb: XLSX.WorkBook): ParseResult {
+  const sn = wb.SheetNames.find((s) => squash(s).includes('일일매출')) || wb.SheetNames.find((s) => squash(s).includes('매출보고'));
+  if (!sn) return { data: { 양식: '불일치', 사유: '일일매출보고 시트 없음' }, warnings: [] };
+  const ws = wb.Sheets[sn];
+  const ref = ws && ws['!ref'];
+  if (!ref) return { data: { 양식: '불일치', 사유: '빈 시트' }, warnings: [] };
+  const maxRow = Math.min(XLSX.utils.decode_range(ref).e.r + 1, 250);
+
+  const A = (r: number) => squash(at(ws, r, 1));
+  const B = (r: number) => num(at(ws, r, 2));
+  const E = (r: number) => num(at(ws, r, 5));
+
+  const norm종목 = (a: string): string => {
+    if (a.startsWith('헬스PT')) return '헬스PT';
+    if (a.startsWith('필라PT')) return '필라PT';
+    if (a === '헬스') return '헬스';
+    if (a.startsWith('필라')) return '필라';
+    if (a === '요가') return '요가';
+    if (a === '줌바') return '줌바';
+    if (a === '스피닝') return '스피닝';
+    if (a === 'GX') return 'GX';
+    return '';
+  };
+
+  let FC = 0, PT = 0, TOTAL = 0, 신규 = 0, 리뉴 = 0;
+  let cur = '';
+  let mainDone = false;
+  const 종목별: Record<string, number> = {};
+  const 종목신규리뉴: Record<string, { 신규: number; 리뉴: number }> = {};
+  let 미수금: number | null = null;
+  const 인원: Record<string, { 신규: number; 리뉴: number }> = {};
+
+  for (let r = 1; r <= maxRow; r++) {
+    const a = A(r);
+    if (!a) continue;
+    if (/^3\.?TOTAL/.test(a)) { TOTAL = B(r); mainDone = true; continue; }
+    if (!mainDone) {
+      if (/^1\.?FC/.test(a)) { FC = B(r); continue; }
+      if (/^2\.?PT/.test(a)) { PT = B(r); continue; }
+      const cat = norm종목(a);
+      if (cat) { cur = cat; continue; }
+      if (a.startsWith('신규')) {
+        const v = B(r);
+        if (cur) (종목신규리뉴[cur] ||= { 신규: 0, 리뉴: 0 }).신규 += v;
+        신규 += v;
+        continue;
+      }
+      if (a.startsWith('리뉴')) {
+        const v = B(r);
+        if (cur) (종목신규리뉴[cur] ||= { 신규: 0, 리뉴: 0 }).리뉴 += v;
+        리뉴 += v;
+        continue;
+      }
+      if (a.startsWith('총')) {
+        if (cur && B(r) > 0) 종목별[cur] = B(r);
+        continue;
+      }
+      // '세션업' 등은 신규/리뉴 비율 왜곡 방지 위해 제외
+    } else {
+      // 하단 빈 템플릿 블록이 덮어쓰지 않도록 첫 유효값만 사용
+      if (!인원['FC'] && a.startsWith('FC') && a.includes('신규') && (B(r) > 0 || E(r) > 0)) 인원['FC'] = { 신규: B(r), 리뉴: E(r) };
+      else if (!인원['PT'] && a.startsWith('PT') && a.includes('신규') && (B(r) > 0 || E(r) > 0)) 인원['PT'] = { 신규: B(r), 리뉴: E(r) };
+      else if (미수금 == null && a.includes('당일') && a.includes('총') && a.includes('미수금')) 미수금 = B(r);
+    }
+  }
+
+  if (TOTAL <= 0 && FC + PT <= 0) return { data: { 양식: '불일치', 사유: '매출 합계 없음' }, warnings: [] };
+  const 월매출 = Math.round(TOTAL > 0 ? TOTAL : FC + PT);
+  for (const k of Object.keys(종목신규리뉴)) {
+    종목신규리뉴[k].신규 = Math.round(종목신규리뉴[k].신규);
+    종목신규리뉴[k].리뉴 = Math.round(종목신규리뉴[k].리뉴);
+  }
+  for (const k of Object.keys(종목별)) 종목별[k] = Math.round(종목별[k]);
+
+  return {
+    data: {
+      양식: 'ok',
+      시트: sn,
+      월매출,
+      FC: Math.round(FC),
+      PT: Math.round(PT),
+      종목별,
+      종목신규리뉴,
+      결제수단: {},
+      신규: Math.round(신규),
+      리뉴: Math.round(리뉴),
+      인원,
+      미수금: 미수금 != null ? Math.round(미수금) : undefined,
+      일별: [],
     },
     warnings: [],
   };
