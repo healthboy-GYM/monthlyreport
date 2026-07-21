@@ -510,6 +510,9 @@ export function parseWorklogSales(buf: Buffer): ParseResult {
   const has = (kw: string) => wb.SheetNames.some((s) => squash(s).includes(kw));
   if (has('보고용')) return parseWorklogBogo(wb);
   if (has('일일매출') || has('매출보고')) return parseWorklogReport(wb);
+  // (자동)매출현황 양식: 격자 합산이 시트 자체 종목 총계와 불일치하여(결제채널/영수 구조 미확인)
+  // 잘못된 매출 노출 방지 위해 보류. 구조 확정 후 parseWorklogAuto 활성화.
+  if (has('매출현황')) return { data: { 양식: '불일치', 사유: '(자동)매출현황 양식 — 분석 준비 중' }, warnings: [] };
   return { data: { 양식: '불일치', 사유: '매출 시트(보고용/일일매출보고) 없음' }, warnings: [] };
 }
 
@@ -706,6 +709,77 @@ function parseWorklogReport(wb: XLSX.WorkBook): ParseResult {
       인원,
       미수금: 미수금 != null ? Math.round(미수금) : undefined,
       일별: [],
+    },
+    warnings: [],
+  };
+}
+
+// (C) '(자동)매출현황' 일별 그리드 파서 (FC 종목별 신규/리뉴 × 일자)
+// 종목(헬스/올패스/필라테스/골프/GX) × 결제(기타/사계/카드) × 유형(신규/리뉴/기간변경/부가상품)
+// PT는 이 시트에 없어 FC(회원권) 매출만 산출한다.
+function excelDay(serial: number): number {
+  const dt = new Date(Math.round((serial - 25569) * 86400000));
+  return dt.getUTCDate();
+}
+function parseWorklogAuto(wb: XLSX.WorkBook): ParseResult {
+  const sn = wb.SheetNames.find((s) => squash(s).includes('매출현황'));
+  if (!sn) return { data: { 양식: '불일치', 사유: '매출현황 시트 없음' }, warnings: [] };
+  const ws = wb.Sheets[sn];
+  if (!ws || !ws['!ref']) return { data: { 양식: '불일치', 사유: '빈 시트' }, warnings: [] };
+  const rg = XLSX.utils.decode_range(ws['!ref']);
+  const maxCol = Math.min(rg.e.c + 1, 130);
+  const maxRow = Math.min(rg.e.r + 1, 60);
+  const TYPES = new Set(['신규', '리뉴', '기간변경', '등급변경', '부가상품']);
+
+  // 3행=종목, 5행=유형. 그리드 컬럼과 카테고리 매핑
+  let curCat = '';
+  const grid: { c: number; type: string; cat: string }[] = [];
+  for (let c = 4; c <= maxCol; c++) {
+    const r3 = String(at(ws, 3, c) ?? '').trim();
+    if (r3 && r3 !== '매출일' && r3 !== '주차표시') curCat = r3;
+    const r5 = squash(at(ws, 5, c));
+    if (TYPES.has(r5)) grid.push({ c, type: r5 === '등급변경' ? '기간변경' : r5, cat: curCat });
+  }
+  if (grid.length === 0) return { data: { 양식: '불일치', 사유: '매출 그리드 없음' }, warnings: [] };
+
+  const 종목별: Record<string, number> = {};
+  const 종목신규리뉴: Record<string, { 신규: number; 리뉴: number }> = {};
+  let 신규 = 0, 리뉴 = 0, 월매출 = 0;
+  const dayMap = new Map<number, number>();
+
+  for (let r = 6; r <= maxRow; r++) {
+    const dateV = at(ws, r, 3); // C=매출일
+    if (typeof dateV !== 'number' || dateV < 40000) continue; // 날짜 행만 (합계행 제외)
+    let rowTotal = 0;
+    for (const g of grid) {
+      const v = num(at(ws, r, g.c));
+      if (!v) continue;
+      rowTotal += v;
+      종목별[g.cat] = (종목별[g.cat] || 0) + v;
+      if (g.type === '신규') { 신규 += v; (종목신규리뉴[g.cat] ||= { 신규: 0, 리뉴: 0 }).신규 += v; }
+      else if (g.type === '리뉴') { 리뉴 += v; (종목신규리뉴[g.cat] ||= { 신규: 0, 리뉴: 0 }).리뉴 += v; }
+    }
+    월매출 += rowTotal;
+    const d = excelDay(dateV);
+    if (d >= 1 && d <= 31) dayMap.set(d, (dayMap.get(d) || 0) + rowTotal);
+  }
+
+  if (월매출 <= 0) return { data: { 양식: '불일치', 사유: 'FC 매출 없음' }, warnings: [] };
+  const 일별: number[] = [];
+  for (let d = 1; d <= 31; d++) 일별.push(Math.round(dayMap.get(d) || 0));
+  for (const k of Object.keys(종목별)) 종목별[k] = Math.round(종목별[k]);
+  for (const k of Object.keys(종목신규리뉴)) {
+    종목신규리뉴[k].신규 = Math.round(종목신규리뉴[k].신규);
+    종목신규리뉴[k].리뉴 = Math.round(종목신규리뉴[k].리뉴);
+  }
+
+  return {
+    data: {
+      양식: 'ok', 시트: sn, 범위: 'FC', // PT 미포함(별도 시트)
+      월매출: Math.round(월매출), FC: Math.round(월매출), PT: null,
+      종목별, 종목신규리뉴, 결제수단: {},
+      신규: Math.round(신규), 리뉴: Math.round(리뉴),
+      일별,
     },
     warnings: [],
   };
