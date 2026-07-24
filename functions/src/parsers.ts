@@ -167,6 +167,7 @@ export function parseExpense(buf: Buffer): ParseResult {
   let total = 0;
   let count = 0;
   const byCategory: Record<string, number> = {};
+  const 마케팅상세: Record<string, number> = {}; // 마케팅 채널(소분류)별 집계
   const missing = { 지출일: 0, 대분류: 0, 소분류: 0, 예금주명: 0, 결제수단: 0 };
   let blank = 0;
 
@@ -189,6 +190,10 @@ export function parseExpense(buf: Buffer): ParseResult {
     count++;
     const key = major || '미분류';
     byCategory[key] = (byCategory[key] || 0) + amount;
+    if (key === '마케팅') {
+      const ch = minor || '기타';
+      마케팅상세[ch] = (마케팅상세[ch] || 0) + amount;
+    }
 
     if (!date) missing.지출일++;
     if (!major) missing.대분류++;
@@ -209,7 +214,8 @@ export function parseExpense(buf: Buffer): ParseResult {
     warnings.push({ file: '지출내역서', type: '기재누락', message: '지출 내역이 없습니다', severity: '오류' });
   }
 
-  return { data: { 총액: Math.round(total), 건수: count, 대분류별: byCategory, 누락: missing }, warnings };
+  for (const k of Object.keys(마케팅상세)) 마케팅상세[k] = Math.round(마케팅상세[k]);
+  return { data: { 총액: Math.round(total), 건수: count, 대분류별: byCategory, 마케팅상세, 누락: missing }, warnings };
 }
 
 // ================= 2) 환불리스트 =================

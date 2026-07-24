@@ -9,6 +9,7 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useFirebaseApp } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { useMonthlySubmissions } from '@/hooks/use-monthly-submissions';
+import { useExpenseTrend } from '@/hooks/use-expense-trend';
 
 const won = (n: number | null | undefined) => (typeof n === 'number' ? Math.round(n).toLocaleString() : '-');
 const pct = (n: number) => (n * 100).toFixed(1) + '%';
@@ -116,6 +117,16 @@ export default function FinancePage() {
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const app = useFirebaseApp();
   const { toast } = useToast();
+
+  // 마케팅 비용 추이: 선택 월 포함 최근 6개월
+  const trendMonths = React.useMemo(() => {
+    if (!currentMonth || months.length === 0) return [];
+    const all = months.map((m) => m.value);
+    const idx = all.indexOf(currentMonth);
+    if (idx < 0) return [currentMonth];
+    return all.slice(idx, idx + 6).reverse(); // 과거 → 현재 순
+  }, [months, currentMonth]);
+  const { data: trend, loading: trendLoading } = useExpenseTrend(trendMonths);
   const [reanalyzing, setReanalyzing] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
 
@@ -457,6 +468,104 @@ export default function FinancePage() {
                   <span className="w-24 shrink-0 text-right tabular-nums text-muted-foreground">{wonShort(c.금액)}원</span>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+
+          {/* 마케팅 비용 */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">마케팅 비용</CardTitle>
+              <CardDescription>월별 집행 추이와 채널·지점별 현황입니다. (지출내역서 &apos;마케팅&apos; 계정 기준)</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {trendLoading ? (
+                <div className="flex h-24 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              ) : trend.length === 0 ? (
+                <p className="text-sm text-muted-foreground">추이 데이터가 없습니다.</p>
+              ) : (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">월별 마케팅비 · 매출 대비 비율</p>
+                  <div className="flex h-32 items-end gap-3">
+                    {trend.map((t) => {
+                      const max = Math.max(1, ...trend.map((x) => x.마케팅));
+                      const ratio = t.매출 ? t.마케팅 / t.매출 : 0;
+                      const isCur = t.month === currentMonth;
+                      return (
+                        <div key={t.month} className="flex flex-1 flex-col items-center gap-1">
+                          <span className="text-[10px] tabular-nums text-muted-foreground">{wonShort(t.마케팅)}</span>
+                          <div className="flex w-full flex-1 items-end">
+                            <div
+                              className={'w-full rounded-t ' + (isCur ? 'bg-primary' : 'bg-primary/40')}
+                              style={{ height: Math.max(2, (t.마케팅 / max) * 100) + '%' }}
+                              title={`${t.month}: ${won(t.마케팅)}원 (매출 대비 ${(ratio * 100).toFixed(2)}%)`}
+                            />
+                          </div>
+                          <span className={'text-[11px] ' + (isCur ? 'font-semibold' : 'text-muted-foreground')}>{t.month.slice(5)}월</span>
+                          <span className="text-[10px] text-muted-foreground">{(ratio * 100).toFixed(2)}%</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-6 md:grid-cols-2">
+                {/* 채널별 (당월) */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">채널별 집행 (당월)</p>
+                  {(() => {
+                    const ch = Object.entries(trend.find((t) => t.month === currentMonth)?.마케팅상세 || {})
+                      .filter(([, v]) => (v as number) > 0)
+                      .sort((a, b) => (b[1] as number) - (a[1] as number));
+                    const tot = ch.reduce((s, [, v]) => s + (v as number), 0);
+                    if (ch.length === 0) return <p className="text-sm text-muted-foreground">채널 데이터가 없습니다. (재분석 필요)</p>;
+                    return (
+                      <div className="space-y-1.5">
+                        {ch.slice(0, 8).map(([k, v]) => (
+                          <div key={k} className="text-sm">
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">{k}</span>
+                              <span className="tabular-nums">{won(v as number)}원 <span className="text-xs text-muted-foreground">({tot ? Math.round(((v as number) / tot) * 100) : 0}%)</span></span>
+                            </div>
+                            <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-muted">
+                              <div className="h-full rounded bg-primary" style={{ width: Math.max(2, tot ? ((v as number) / tot) * 100 : 0) + '%' }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* 지점별 (당월) */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">지점별 집행 상위 (매출 대비)</p>
+                  {(() => {
+                    const list = fin.rows
+                      .map((r) => ({ id: r.id, name: r.branchName, mk: Number((r.지출구조 as any)?.['마케팅']) || 0, rev: r.매출 || 0 }))
+                      .filter((x) => x.mk > 0)
+                      .sort((a, b) => b.mk - a.mk)
+                      .slice(0, 8);
+                    if (list.length === 0) return <p className="text-sm text-muted-foreground">마케팅 집행 데이터가 없습니다.</p>;
+                    const max = Math.max(1, ...list.map((x) => x.mk));
+                    return (
+                      <div className="space-y-1.5">
+                        {list.map((x) => (
+                          <div key={x.id} className="text-sm">
+                            <div className="flex justify-between">
+                              <span className="truncate">{x.name}</span>
+                              <span className="tabular-nums">{won(x.mk)}원 <span className="text-xs text-muted-foreground">({x.rev ? ((x.mk / x.rev) * 100).toFixed(2) : '-'}%)</span></span>
+                            </div>
+                            <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-muted">
+                              <div className="h-full rounded bg-amber-500" style={{ width: Math.max(2, (x.mk / max) * 100) + '%' }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
             </CardContent>
           </Card>
 
