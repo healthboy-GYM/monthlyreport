@@ -129,6 +129,8 @@ export default function FinancePage() {
   const { data: trend, loading: trendLoading } = useExpenseTrend(trendMonths);
   const [reanalyzing, setReanalyzing] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
+  const [mkSearch, setMkSearch] = React.useState('');
+  const [mkSort, setMkSort] = React.useState<'amount' | 'ratio'>('amount');
 
   const runReanalyze = async () => {
     if (!app || !currentMonth || reanalyzing) return;
@@ -537,34 +539,51 @@ export default function FinancePage() {
                   })()}
                 </div>
 
-                {/* 지점별 (당월) */}
-                <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">지점별 집행 상위 (매출 대비)</p>
-                  {(() => {
-                    const list = fin.rows
-                      .map((r) => ({ id: r.id, name: r.branchName, mk: Number((r.지출구조 as any)?.['마케팅']) || 0, rev: r.매출 || 0 }))
-                      .filter((x) => x.mk > 0)
-                      .sort((a, b) => b.mk - a.mk)
-                      .slice(0, 8);
-                    if (list.length === 0) return <p className="text-sm text-muted-foreground">마케팅 집행 데이터가 없습니다.</p>;
-                    const max = Math.max(1, ...list.map((x) => x.mk));
-                    return (
-                      <div className="space-y-1.5">
-                        {list.map((x) => (
-                          <div key={x.id} className="text-sm">
-                            <div className="flex justify-between">
-                              <span className="truncate">{x.name}</span>
-                              <span className="tabular-nums">{won(x.mk)}원 <span className="text-xs text-muted-foreground">({x.rev ? ((x.mk / x.rev) * 100).toFixed(2) : '-'}%)</span></span>
-                            </div>
-                            <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-muted">
-                              <div className="h-full rounded bg-amber-500" style={{ width: Math.max(2, (x.mk / max) * 100) + '%' }} />
-                            </div>
+                {/* 전지점 마케팅비 */}
+                {(() => {
+                  const all = fin.rows
+                    .map((r) => ({ id: r.id, name: r.branchName, mk: Number((r.지출구조 as any)?.['마케팅']) || 0, rev: r.매출 || 0 }))
+                    .filter((x) => x.mk > 0);
+                  const total = all.reduce((s, x) => s + x.mk, 0);
+                  const q = mkSearch.trim();
+                  const list = (q ? all.filter((x) => x.name.includes(q)) : all).slice().sort((a, b) =>
+                    mkSort === 'ratio' ? (b.rev ? b.mk / b.rev : 0) - (a.rev ? a.mk / a.rev : 0) : b.mk - a.mk
+                  );
+                  const max = Math.max(1, ...all.map((x) => x.mk));
+                  return (
+                    <div>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          전지점 마케팅비 · {all.length}곳 · 합계 {wonShort(total)}원
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <div className="flex rounded-md border p-0.5 text-xs">
+                            <button onClick={() => setMkSort('amount')} className={'rounded px-2 py-0.5 ' + (mkSort === 'amount' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>금액순</button>
+                            <button onClick={() => setMkSort('ratio')} className={'rounded px-2 py-0.5 ' + (mkSort === 'ratio' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>매출대비순</button>
                           </div>
-                        ))}
+                          <input value={mkSearch} onChange={(e) => setMkSearch(e.target.value)} placeholder="지점 검색" className="w-32 rounded-md border bg-background px-2 py-1 text-xs" />
+                        </div>
                       </div>
-                    );
-                  })()}
-                </div>
+                      {list.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">{all.length === 0 ? '마케팅 집행 데이터가 없습니다.' : '검색 결과가 없습니다.'}</p>
+                      ) : (
+                        <div className="max-h-72 space-y-1.5 overflow-auto rounded-md border p-3">
+                          {list.map((x) => (
+                            <div key={x.id} className="text-sm">
+                              <div className="flex justify-between gap-2">
+                                <span className="truncate">{x.name}</span>
+                                <span className="shrink-0 tabular-nums">{won(x.mk)}원 <span className="text-xs text-muted-foreground">({x.rev ? ((x.mk / x.rev) * 100).toFixed(2) : '-'}%)</span></span>
+                              </div>
+                              <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-muted">
+                                <div className="h-full rounded bg-amber-500" style={{ width: Math.max(2, (x.mk / max) * 100) + '%' }} />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </CardContent>
           </Card>
