@@ -1,5 +1,5 @@
 const admin = require('firebase-admin');
-const serviceAccount = require('./healthboy-branches-27094a0b9e2f.json');
+const serviceAccount = require('./healthboy-branches-5fd79f3918a8.json');
 
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount)

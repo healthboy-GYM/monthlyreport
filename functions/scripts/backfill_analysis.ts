@@ -18,7 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseByFileType, crossValidate, expenseBankDiff, PARSABLE_TYPES } from '../src/parsers';
 
-const KEY = path.join(__dirname, '..', '..', 'healthboy-branches-27094a0b9e2f.json');
+const KEY = path.join(__dirname, '..', '..', 'healthboy-branches-5fd79f3918a8.json');
 const BUCKET = 'healthboy-branches.firebasestorage.app';
 
 const months = (process.argv[2] || '').split(',').map((s) => s.trim()).filter(Boolean);
