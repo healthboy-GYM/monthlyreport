@@ -43,3 +43,9 @@ next-env.d.ts
 # firebase
 firebase-debug.log
 firestore-debug.log
+
+# service account keys / secrets (never commit)
+healthboy-branches-*.json
+*service-account*.json
+*serviceAccount*.json
+*-key.json
