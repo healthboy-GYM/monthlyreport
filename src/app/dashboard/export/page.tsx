@@ -78,8 +78,7 @@ export default function ExportPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h2 className="text-2xl font-bold">데이터 내보내기</h2>
-        <p className="mt-1 text-sm text-muted-foreground">월·문서종류를 골라 전지점 자료를 한 번에 받습니다.</p>
+        <p className="text-sm text-muted-foreground">월·문서종류를 골라 전지점 자료를 한 번에 받습니다.</p>
       </div>
 
       <Card>

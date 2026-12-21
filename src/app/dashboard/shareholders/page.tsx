@@ -62,10 +62,9 @@ export default function ShareholdersPage() {
   }, [summary, search, sort]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">주주 정산</h2>
           <p className="text-sm text-muted-foreground">정산표에서 이름이 확인된 주주만 집계합니다.</p>
         </div>
         <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>

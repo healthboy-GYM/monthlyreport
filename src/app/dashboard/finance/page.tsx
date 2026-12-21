@@ -323,11 +323,10 @@ export default function FinancePage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">재무 분석</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {fin.정산기간 ? (
               <>정산기간 <b className="text-foreground">{fin.정산기간.replace(/-/g, ' ~ ')}</b> · </>
             ) : null}

@@ -53,7 +53,6 @@ export default function BranchesPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">지점 관리</h2>
           <p className="text-muted-foreground">
             전체 지점 목록을 확인하고 관리합니다.
           </p>

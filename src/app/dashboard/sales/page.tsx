@@ -232,10 +232,9 @@ export default function SalesPage() {
   const shown = data.okRows.filter((r) => !search.trim() || r.branchName.includes(search.trim()));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">매출 분석</h2>
           <p className="text-sm text-muted-foreground">업무일지(보고용 양식) 기반 매출 분석입니다. 양식이 다른 지점은 아래에 별도 표기됩니다.</p>
         </div>
         <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>

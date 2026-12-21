@@ -41,7 +41,6 @@ export default function SettingsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">계정 및 설정</h2>
         <p className="text-muted-foreground">
           시스템 관리자 계정을 관리하고 개인 설정을 변경합니다.
         </p>
