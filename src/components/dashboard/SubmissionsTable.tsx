@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2, Send, Trash2 } from 'lucide-react';
+import { CheckCircle2, XCircle, MoreHorizontal, FileDown, AlertCircle, ExternalLink, Clock, FileText, Lock, Unlock, ChevronRight, MessageSquareWarning, Loader2, Send, Trash2, RefreshCw } from 'lucide-react';
 import { Submission, fileTypes, SubmissionStatus, DeadlineStatus, UploadedFile, FileType } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -87,6 +87,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [isBulkSendOpen, setIsBulkSendOpen] = useState(false);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
 
 
   const { toast } = useToast();
@@ -337,8 +338,52 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     const notSubmittedIds = submissions.filter(s => s.status === '미제출').map(s => s.id);
     setSelectedRowIds(notSubmittedIds);
   };
-  
+
+  const handleSelectFailedSync = () => {
+    const failedIds = submissions.filter(s => s.locked && s.driveSyncStatus === 'failed').map(s => s.id);
+    setSelectedRowIds(failedIds);
+  };
+
+  const handleBulkRetrySync = async () => {
+    if (!app) return;
+    // 동기화 대상은 '잠긴' 제출만 (재잠금 트리거와 동일 조건)
+    const targets = selectedSubmissions.filter(s => s.locked && s.month);
+    if (targets.length === 0) {
+      toast({ variant: 'destructive', title: '재시도 불가', description: '선택된 지점 중 잠긴(제출 완료) 지점이 없습니다. 연동 재시도는 잠긴 제출에만 가능합니다.' });
+      return;
+    }
+    setIsRetryingSync(true);
+    try {
+      const retryFn = httpsCallable(getFunctions(app, 'us-central1'), 'retryDriveSync');
+      // 월별로 묶어서 호출 (대시보드는 보통 단일 월이지만 안전하게 그룹화)
+      const byMonth = new Map<string, string[]>();
+      for (const t of targets) {
+        const arr = byMonth.get(t.month!) || [];
+        arr.push(t.id);
+        byMonth.set(t.month!, arr);
+      }
+      let queued = 0, skipped = 0;
+      for (const [month, branchIds] of byMonth) {
+        const res: any = await retryFn({ month, branchIds });
+        queued += res?.data?.queued || 0;
+        skipped += res?.data?.skipped || 0;
+      }
+      toast({
+        title: '연동 재시도 요청 완료',
+        description: `${queued}개 지점 재동기화를 시작했습니다.${skipped ? ` (${skipped}개는 조건에 맞지 않아 건너뜀)` : ''} 잠시 후 동기화 상태가 갱신됩니다.`,
+      });
+      setSelectedRowIds([]);
+    } catch (e: any) {
+      console.error('Bulk retry sync error:', e);
+      toast({ variant: 'destructive', title: '재시도 실패', description: e.message || '처리 중 오류가 발생했습니다.' });
+    } finally {
+      setIsRetryingSync(false);
+    }
+  };
+
   const selectedSubmissions = submissions.filter(s => selectedRowIds.includes(s.id));
+  const hasFailedSync = submissions.some(s => s.locked && s.driveSyncStatus === 'failed');
+  const selectedLockedCount = selectedSubmissions.filter(s => s.locked).length;
 
 
   return (
@@ -368,8 +413,16 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
             <TableBody>
               {submissions.map((sub) => (
                 <React.Fragment key={sub.id}>
-                    <TableRow id={`submission-row-${sub.id}`} data-state={openRow === sub.id ? 'open' : 'closed'} >
-                      <TableCell className="px-2">
+                    <TableRow
+                      id={`submission-row-${sub.id}`}
+                      data-state={openRow === sub.id ? 'open' : 'closed'}
+                      onClick={() => toggleRow(sub.id)}
+                      className={cn(
+                        "cursor-pointer transition-colors hover:bg-muted/40",
+                        openRow === sub.id && "bg-muted/60 hover:bg-muted/60"
+                      )}
+                    >
+                      <TableCell className="px-2" onClick={(e) => e.stopPropagation()}>
                          <Checkbox
                             checked={selectedRowIds.includes(sub.id)}
                             onCheckedChange={(checked) => handleSelectRow(sub.id, !!checked)}
@@ -377,7 +430,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                         />
                       </TableCell>
                       <TableCell className="p-0">
-                         <Button variant="ghost" size="icon" onClick={() => toggleRow(sub.id)} className="mx-auto">
+                         <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); toggleRow(sub.id); }} className="mx-auto" aria-label="세부 내역 펼치기">
                             <ChevronRight className={cn("h-4 w-4 transition-transform", openRow === sub.id && "rotate-90")} />
                         </Button>
                       </TableCell>
@@ -476,7 +529,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={9} className="p-0 border-none">
+                      <TableCell colSpan={10} className="p-0 border-none">
                         <Collapsible open={openRow === sub.id}>
                           <CollapsibleContent>
                               <div className="p-4 bg-gray-50 dark:bg-gray-800/50">
@@ -537,14 +590,21 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
 
        {selectedRowIds.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 p-4">
-            <div className="max-w-xl mx-auto">
-                <div className="flex items-center justify-between gap-4 p-3 rounded-xl shadow-2xl bg-background border animate-in slide-in-from-bottom-10">
+            <div className="max-w-3xl mx-auto">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl shadow-2xl bg-background border animate-in slide-in-from-bottom-10">
                     <div className="font-semibold">
                         {selectedRowIds.length}개 지점 선택됨
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button variant="ghost" size="sm" onClick={() => setSelectedRowIds([])}>선택 해제</Button>
-                        <Button size="sm" onClick={handleSelectNotSubmitted} disabled={!submissions.some(s => s.status === '미제출')}>미제출만 선택</Button>
+                        <Button variant="outline" size="sm" onClick={handleSelectNotSubmitted} disabled={!submissions.some(s => s.status === '미제출')}>미제출만 선택</Button>
+                        <Button variant="outline" size="sm" onClick={handleSelectFailedSync} disabled={!hasFailedSync}>연동실패만 선택</Button>
+                        {adminUser?.isAdmin && (
+                          <Button size="sm" variant="secondary" onClick={handleBulkRetrySync} disabled={isRetryingSync || selectedLockedCount === 0}>
+                              {isRetryingSync ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                              연동 재시도{selectedLockedCount > 0 ? ` (${selectedLockedCount})` : ''}
+                          </Button>
+                        )}
                         <Button size="sm" onClick={() => setIsBulkSendOpen(true)}>
                             <Send className="mr-2 h-4 w-4" />
                             알림톡 일괄 발송

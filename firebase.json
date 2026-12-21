@@ -9,7 +9,10 @@
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log",
-        "*.local"
+        "*.local",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        ".runtimeconfig.json"
       ],
       "predeploy": [
         "npm --prefix \"$RESOURCE_DIR\" run build"
@@ -25,7 +28,8 @@
   "apphosting": [
     {
       "backendId": "studio",
-      "rootDir": "."
+      "rootDir": ".",
+      "alwaysDeployFromSource": true
     },
     {
       "backendId": "studio",
@@ -36,7 +40,8 @@
         "firebase-debug.log",
         "firebase-debug.*.log",
         "functions"
-      ]
+      ],
+      "alwaysDeployFromSource": true
     }
   ]
 }

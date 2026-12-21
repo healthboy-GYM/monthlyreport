@@ -28,8 +28,8 @@ import { getMonthsForSelector } from '@/lib/mock-data';
 import { useFirestore, useCollection } from '@/firebase';
 import { collection, query, orderBy } from 'firebase/firestore';
 import { Branch, Submission, SubmissionStatus } from '@/lib/types';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Inbox } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useFirebaseApp } from '@/firebase';
@@ -283,100 +283,139 @@ export default function DashboardPage() {
   
   const completedCount = onTime + late;
 
+  const monthLabel = months.find(m => m.value === currentMonth)?.label || currentMonth;
+
   return (
     <>
-      <Tabs defaultValue="monthly" className="space-y-4">
-        <div className="flex items-center justify-between">
-          <TabsList>
-            <TabsTrigger value="monthly">월별 현황</TabsTrigger>
-            <TabsTrigger value="annual" disabled>연간 현황</TabsTrigger>
-          </TabsList>
-           <div className="flex items-center gap-2">
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
+                <SelectTrigger className="h-9 w-[160px] text-base font-semibold">
+                  <SelectValue placeholder="월 선택" />
+                </SelectTrigger>
+                <SelectContent>
+                  {months.map(month => (
+                    <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span className="text-sm text-muted-foreground">제출 현황</span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              활성 지점 <span className="font-medium text-foreground">{totalBranches}</span>곳 ·
+              완료 <span className="font-medium text-green-600">{completedCount}</span> ·
+              부분 <span className="font-medium text-yellow-600">{partial}</span> ·
+              미제출 <span className="font-medium text-destructive">{missing}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
             <Button asChild variant="outline">
-                <Link href="/submit" target="_blank">
-                    제출 페이지 바로가기
-                    <ExternalLink className="ml-2 h-4 w-4" />
-                </Link>
+              <Link href="/submit" target="_blank">
+                제출 페이지
+                <ExternalLink className="ml-2 h-4 w-4" />
+              </Link>
             </Button>
             <Button onClick={() => setShowStartMonthDialog(true)} disabled={isStartingMonth}>
               {isStartingMonth ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
-                <MailQuestion className="mr-2 h-4 w-4"/>
+                <MailQuestion className="mr-2 h-4 w-4" />
               )}
               {isStartingMonth ? '처리 중...' : '이번달 제출 시작'}
             </Button>
           </div>
         </div>
-        <TabsContent value="monthly" className="space-y-6">
-          <StatCards 
-            total={totalBranches}
-            onTime={onTime}
-            late={late}
+
+        <StatCards
+          total={totalBranches}
+          onTime={onTime}
+          late={late}
+          partial={partial}
+          missing={missing}
+          activeFilter={activeFilter}
+          onFilterClick={setActiveFilter}
+        />
+
+        <div className="grid gap-6 md:grid-cols-3">
+          <DeadlineCountdown month={currentMonth} />
+          <SubmissionDonutChart
+            completed={completedCount}
             partial={partial}
             missing={missing}
-            activeFilter={activeFilter}
-            onFilterClick={setActiveFilter}
+            total={totalBranches}
           />
+          <MissingSubmissionsList
+            submissions={allSubmissionsForMonth}
+            onItemClick={handleMissingItemClick}
+            onViewAllClick={handleViewAllMissing}
+          />
+        </div>
 
-          <div className="grid gap-6 md:grid-cols-3">
-             <DeadlineCountdown month={currentMonth} />
-             <SubmissionDonutChart 
-                completed={completedCount}
-                partial={partial}
-                missing={missing}
-                total={totalBranches}
-             />
-             <MissingSubmissionsList
-                submissions={allSubmissionsForMonth}
-                onItemClick={handleMissingItemClick}
-                onViewAllClick={handleViewAllMissing}
-             />
+        <div id="submissions-table" className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="relative flex-1 md:grow-0">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="지점명 검색..."
+              className="w-full rounded-lg bg-background pl-8 md:w-[240px] lg:w-[320px]"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
           </div>
+          <div className="flex items-center gap-2">
+            {activeFilter !== 'all' && (
+              <Button variant="ghost" size="sm" onClick={() => setActiveFilter('all')}>
+                필터 해제
+              </Button>
+            )}
+            <Button variant="outline" onClick={handleExportCSV}>
+              <Download className="mr-2 h-4 w-4" />
+              현황 CSV
+            </Button>
+          </div>
+        </div>
 
-          <div id="submissions-table" className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex flex-1 items-center gap-2">
-                <Select value={currentMonth} onValueChange={setCurrentMonth} disabled={months.length === 0}>
-                  <SelectTrigger className="w-full md:w-[180px]">
-                    <SelectValue placeholder="월 선택" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {months.map(month => (
-                      <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="relative flex-1 md:grow-0">
-                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input 
-                      type="search" 
-                      placeholder="지점명 검색..." 
-                      className="w-full rounded-lg bg-background pl-8 md:w-[200px] lg:w-[320px]"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                </div>
+        {isLoading ? (
+          <div className="rounded-md border">
+            <div className="flex items-center gap-4 border-b bg-muted/40 px-4 py-3">
+              <Skeleton className="h-4 w-4" />
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="ml-auto h-4 w-20" />
             </div>
-            <div className="flex items-center gap-2">
-                <Button variant="outline" onClick={handleExportCSV}>
-                  <Download className="mr-2 h-4 w-4"/>
-                  CSV 다운로드
-                </Button>
-            </div>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 border-b px-4 py-4 last:border-0">
+                <Skeleton className="h-4 w-4" />
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-6 w-16 rounded-full" />
+                <Skeleton className="ml-auto h-4 w-24" />
+              </div>
+            ))}
           </div>
-          {isLoading ? <p>제출 현황을 불러오는 중입니다...</p> : <SubmissionsTable submissions={filteredSubmissions} />}
-        </TabsContent>
-        <TabsContent value="annual" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>연간 현황</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p>연간 현황 히트맵이 여기에 표시됩니다.</p>
-              </CardContent>
-            </Card>
-        </TabsContent>
-      </Tabs>
+        ) : filteredSubmissions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed py-16 text-center">
+            <Inbox className="h-10 w-10 text-muted-foreground/60" />
+            <div>
+              <p className="font-medium">표시할 지점이 없습니다</p>
+              <p className="text-sm text-muted-foreground">
+                {searchTerm
+                  ? `'${searchTerm}' 검색 결과가 없습니다.`
+                  : activeFilter !== 'all'
+                    ? '선택한 필터에 해당하는 지점이 없습니다.'
+                    : `${monthLabel}에 등록된 제출 대상 지점이 없습니다.`}
+              </p>
+            </div>
+            {(searchTerm || activeFilter !== 'all') && (
+              <Button variant="outline" size="sm" onClick={() => { setSearchTerm(''); setActiveFilter('all'); }}>
+                전체 보기
+              </Button>
+            )}
+          </div>
+        ) : (
+          <SubmissionsTable submissions={filteredSubmissions} />
+        )}
+      </div>
       <AlertDialog open={showStartMonthDialog} onOpenChange={setShowStartMonthDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>

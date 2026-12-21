@@ -1906,3 +1906,31 @@ export const exportAnalysis = https.onCall(
     return { url: downloadUrl(outFile, token), files: built.length, month, fileType };
   }
 );
+
+/** 선택한 지점들의 Drive 동기화를 한 번에 재시도 (driveSyncStatus=pending → 트리거 재실행) */
+export const retryDriveSync = https.onCall(
+  { memory: '256MiB', timeoutSeconds: 120 },
+  async (request) => {
+    await assertAdmin(request.auth?.uid);
+    const month = String(request.data?.month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new https.HttpsError('invalid-argument', '월 형식(YYYY-MM)이 올바르지 않습니다.');
+    const branchIds: string[] = Array.isArray(request.data?.branchIds) ? request.data.branchIds.map(String) : [];
+    if (branchIds.length === 0) throw new https.HttpsError('invalid-argument', '재시도할 지점을 선택하세요.');
+
+    let queued = 0, skipped = 0;
+    const skippedReasons: Record<string, number> = {};
+    const mark = (r: string) => { skippedReasons[r] = (skippedReasons[r] || 0) + 1; skipped++; };
+
+    for (const branchId of branchIds) {
+      const ref = db.collection('submissions').doc(month).collection('data').doc(branchId);
+      const snap = await ref.get();
+      if (!snap.exists) { mark('문서없음'); continue; }
+      const d = snap.data()!;
+      if (!d.locked) { mark('미잠금'); continue; }                         // 잠긴 제출만 동기화 대상
+      if (d.driveSyncStatus === 'pending' || d.driveSyncStatus === 'syncing') { mark('진행중'); continue; }
+      await ref.update({ driveSyncStatus: 'pending' });                    // → processSubmissionOnComplete 재실행
+      queued++;
+    }
+    return { queued, skipped, total: branchIds.length, skippedReasons };
+  }
+);
