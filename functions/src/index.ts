@@ -1724,3 +1724,185 @@ export const reanalyzeMonth = https.onCall(
     return { total: branchIds.length, processed, skipped, failed, nextOffset, done: nextOffset >= branchIds.length };
   }
 );
+
+// ========================= 데이터 내보내기 =========================
+import * as archiver from 'archiver';
+import { randomUUID } from 'crypto';
+
+/** 서명URL 대신 Firebase Storage 다운로드 토큰 URL (signBlob 권한 불필요) */
+function downloadUrl(file: any, token: string): string {
+  return `https://firebasestorage.googleapis.com/v0/b/${file.bucket.name}/o/${encodeURIComponent(file.name)}?alt=media&token=${token}`;
+}
+
+const ALL_FILE_TYPES = [
+  '지출내역서', '환불 리스트', '미수금 관리 내역', '정산표',
+  '급여대장', '업무일지', '사업자·예비비 계좌 거래내역',
+];
+// 분석(엑셀) 지원 종류 — 파싱되는 4종만
+const ANALYSIS_TYPES = ['정산표', '지출내역서', '미수금 관리 내역', '환불 리스트'];
+
+async function assertAdmin(uid?: string) {
+  if (!uid) throw new https.HttpsError('unauthenticated', '로그인이 필요합니다.');
+  const adminDoc = await db.collection('admins').doc(uid).get();
+  if (!adminDoc.exists || !adminDoc.data()?.isAdmin) {
+    throw new https.HttpsError('permission-denied', '관리자만 실행할 수 있습니다.');
+  }
+}
+async function branchNameMap(): Promise<Map<string, string>> {
+  const snap = await db.collection('branches').get();
+  const m = new Map<string, string>();
+  snap.forEach((d) => m.set(d.id, d.data()?.name || d.id));
+  return m;
+}
+const safeName = (s: string) => String(s).replace(/[\\/:*?"<>|]/g, '_').trim();
+
+/** (A) 원본 파일 일괄 ZIP */
+export const exportFiles = https.onCall(
+  { memory: '2GiB', timeoutSeconds: 540 },
+  async (request) => {
+    await assertAdmin(request.auth?.uid);
+    const month = String(request.data?.month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new https.HttpsError('invalid-argument', '월 형식(YYYY-MM)이 올바르지 않습니다.');
+    const fileType = String(request.data?.fileType || '전체').trim();
+    if (fileType !== '전체' && !ALL_FILE_TYPES.includes(fileType)) throw new https.HttpsError('invalid-argument', '알 수 없는 문서종류입니다.');
+    const types = fileType === '전체' ? ALL_FILE_TYPES : [fileType];
+
+    const bucket = admin.storage().bucket();
+    const names = await branchNameMap();
+    const [files] = await bucket.getFiles({ prefix: `submissions/${month}/` });
+
+    const picked: { file: any; branchId: string; fileType: string; filename: string }[] = [];
+    for (const f of files) {
+      const p = f.name.split('/');
+      if (p.length < 5 || p[0] !== 'submissions' || p[1] !== month) continue;
+      const [, , branchId, ft, filename] = p;
+      if (!filename || !types.includes(ft)) continue;
+      picked.push({ file: f, branchId, fileType: ft, filename });
+    }
+    if (picked.length === 0) throw new https.HttpsError('not-found', '해당 월/종류의 파일이 없습니다.');
+
+    const token = randomUUID();
+    const outPath = `exports/${month}/원본_${safeName(fileType)}_${Date.now()}.zip`;
+    const outFile = bucket.file(outPath);
+    const ws = outFile.createWriteStream({
+      contentType: 'application/zip',
+      resumable: false,
+      metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+    });
+    const archive = archiver.create('zip', { zlib: { level: 9 } });
+    const done = new Promise<void>((resolve, reject) => {
+      ws.on('finish', resolve); ws.on('error', reject); archive.on('error', reject);
+    });
+    archive.pipe(ws);
+
+    const used = new Set<string>();
+    for (const it of picked) {
+      const bn = safeName(names.get(it.branchId) || it.branchId);
+      const ext = it.filename.match(/\.[^.]+$/)?.[0] || '';
+      let entry = (fileType === '전체')
+        ? `${safeName(it.fileType)}/${bn}_${safeName(it.fileType)}${ext}`
+        : `${bn}_${safeName(it.fileType)}${ext}`;
+      let n = 2;
+      while (used.has(entry)) { entry = entry.replace(/(\.[^.]+)?$/, `_${n}$1`); n++; }
+      used.add(entry);
+      archive.append(it.file.createReadStream(), { name: entry });
+    }
+    await archive.finalize();
+    await done;
+
+    return { url: downloadUrl(outFile, token), count: picked.length, month, fileType };
+  }
+);
+
+/** 종류별 엑셀 1행(지점) 구성 */
+function analysisRow(fileType: string, name: string, a: any): any {
+  if (!a) return { 지점: name, 비고: '데이터 없음' };
+  if (a.양식 === '불일치') return { 지점: name, 비고: '양식 불일치: ' + (a.사유 || '') };
+  if (fileType === '정산표') {
+    return {
+      지점: name, 정산기간: a.정산기간 || '',
+      매출: a.매출 ?? '', 영업이익: a.영업이익 ?? '',
+      통장입금액: a.통장입금액 ?? '', 통장지출액: a.통장지출액 ?? '', 통장이월금: a.통장이월금 ?? '',
+      계좌잔액: a.계좌잔액 ?? '', 현금보유액: a.현금보유액 ?? '', 미납요금: a.미납요금 ?? '',
+      정산가능금액: a.정산가능금액 ?? '', 정산인원수: Array.isArray(a.정산인원) ? a.정산인원.length : '',
+    };
+  }
+  if (fileType === '지출내역서') {
+    const row: any = { 지점: name, 총지출: a.총액 ?? '', 건수: a.건수 ?? '' };
+    const cat = a.대분류별 || {};
+    for (const k of Object.keys(cat)) row[k] = cat[k];
+    return row;
+  }
+  if (fileType === '미수금 관리 내역') {
+    return { 지점: name, 총미수금: a.총액 ?? '', PT잔액: a.PT?.잔액 ?? '', PT건수: a.PT?.건수 ?? '', FC잔액: a.FC?.잔액 ?? '', FC건수: a.FC?.건수 ?? '' };
+  }
+  if (fileType === '환불 리스트') {
+    return { 지점: name, 총환불: a.요약총합 ?? a.거래합 ?? '', 건수: a.건수 ?? '' };
+  }
+  return { 지점: name };
+}
+
+/** (B) 파싱 데이터 통합 엑셀 — 문서종류별 개별 파일 (전체는 zip) */
+export const exportAnalysis = https.onCall(
+  { memory: '1GiB', timeoutSeconds: 300 },
+  async (request) => {
+    await assertAdmin(request.auth?.uid);
+    const month = String(request.data?.month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new https.HttpsError('invalid-argument', '월 형식(YYYY-MM)이 올바르지 않습니다.');
+    const fileType = String(request.data?.fileType || '전체').trim();
+    let types: string[];
+    if (fileType === '전체') types = ANALYSIS_TYPES;
+    else if (ANALYSIS_TYPES.includes(fileType)) types = [fileType];
+    else throw new https.HttpsError('invalid-argument', `분석 엑셀은 ${ANALYSIS_TYPES.join(' / ')}만 지원합니다. 원본은 파일 다운로드를 이용하세요.`);
+
+    const names = await branchNameMap();
+    const dataSnap = await db.collection('submissions').doc(month).collection('data').get();
+    const branches: { id: string; analysis: any }[] = [];
+    dataSnap.forEach((d) => branches.push({ id: d.id, analysis: d.data()?.analysis || {} }));
+    if (branches.length === 0) throw new https.HttpsError('not-found', '해당 월의 제출 데이터가 없습니다.');
+    branches.sort((a, b) => (names.get(a.id) || a.id).localeCompare(names.get(b.id) || b.id, 'ko'));
+
+    const bucket = admin.storage().bucket();
+    const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    const built: { type: string; buf: Buffer }[] = [];
+    for (const t of types) {
+      const rows = branches.map((b) => analysisRow(t, names.get(b.id) || b.id, b.analysis?.[t]));
+      const sheet = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, sheet, t.slice(0, 31));
+      built.push({ type: t, buf: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer });
+    }
+
+    if (built.length === 1) {
+      const token = randomUUID();
+      const outPath = `exports/${month}/분석_${safeName(built[0].type)}_${Date.now()}.xlsx`;
+      const outFile = bucket.file(outPath);
+      await outFile.save(built[0].buf, {
+        contentType: XLSX_MIME,
+        resumable: false,
+        metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+      });
+      return { url: downloadUrl(outFile, token), files: 1, month, fileType };
+    }
+
+    const token = randomUUID();
+    const outPath = `exports/${month}/분석_전체_${Date.now()}.zip`;
+    const outFile = bucket.file(outPath);
+    const ws = outFile.createWriteStream({
+      contentType: 'application/zip',
+      resumable: false,
+      metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+    });
+    const archive = archiver.create('zip', { zlib: { level: 9 } });
+    const done = new Promise<void>((resolve, reject) => {
+      ws.on('finish', resolve); ws.on('error', reject); archive.on('error', reject);
+    });
+    archive.pipe(ws);
+    for (const b of built) archive.append(b.buf, { name: `분석_${safeName(b.type)}_${month}.xlsx` });
+    await archive.finalize();
+    await done;
+
+    return { url: downloadUrl(outFile, token), files: built.length, month, fileType };
+  }
+);
