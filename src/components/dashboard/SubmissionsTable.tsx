@@ -52,9 +52,9 @@ interface SubmissionsTableProps {
 }
 
 const statusStyles: { [key in SubmissionStatus]: string } = {
-  완료: 'bg-success/20 text-green-700 border-success/30 hover:bg-success/30 dark:text-green-300',
-  부분제출: 'bg-warning/20 text-yellow-800 border-warning/30 hover:bg-warning/30 dark:text-yellow-300',
-  미제출: 'bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20',
+  완료: 'bg-green-100 text-green-700 border-green-200 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-300 dark:border-green-900',
+  부분제출: 'bg-yellow-100 text-yellow-800 border-yellow-200 hover:bg-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-900',
+  미제출: 'bg-red-100 text-red-700 border-red-200 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-900',
 };
 
 const deadlineStatusStyles: { [key in DeadlineStatus]: string } = {
@@ -390,7 +390,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
     <>
       <div className="rounded-md border">
           <Table>
-            <TableHeader>
+            <TableHeader className="sticky top-16 z-20 bg-background shadow-[0_1px_0_0_hsl(var(--border))]">
               <TableRow>
                 <TableHead className="w-[40px] px-2">
                     <Checkbox
@@ -418,7 +418,7 @@ export function SubmissionsTable({ submissions }: SubmissionsTableProps) {
                       data-state={openRow === sub.id ? 'open' : 'closed'}
                       onClick={() => toggleRow(sub.id)}
                       className={cn(
-                        "cursor-pointer transition-colors hover:bg-muted/40",
+                        "cursor-pointer transition-colors hover:bg-muted/40 [&>td]:!py-2",
                         openRow === sub.id && "bg-muted/60 hover:bg-muted/60"
                       )}
                     >

@@ -46,6 +46,7 @@ export default function DashboardPage() {
   const [currentMonth, setCurrentMonth] = React.useState('');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [activeFilter, setActiveFilter] = React.useState<'all' | 'onTime' | 'late' | 'partial' | 'missing'>('all');
+  const [sortMode, setSortMode] = React.useState<'action' | 'name'>('action');
   const [showStartMonthDialog, setShowStartMonthDialog] = React.useState(false);
   const [isStartingMonth, setIsStartingMonth] = React.useState(false);
   const { toast } = useToast();
@@ -167,8 +168,23 @@ export default function DashboardPage() {
       );
     }
 
-    return filtered.sort((a, b) => a.branchName.localeCompare(b.branchName));
-  }, [allSubmissionsForMonth, searchTerm, activeFilter]);
+    // 조치 필요 우선 순위 (낮을수록 위로): 미제출 → 연동실패 → 부분제출 → 지각 → 기한내완료
+    const rank = (s: Submission) => {
+      if (s.status === '미제출') return 0;
+      if (s.locked && s.driveSyncStatus === 'failed') return 1;
+      if (s.status === '부분제출') return 2;
+      if (s.status === '완료' && s.deadlineStatus === '지각') return 3;
+      return 4;
+    };
+
+    return [...filtered].sort((a, b) => {
+      if (sortMode === 'action') {
+        const r = rank(a) - rank(b);
+        if (r !== 0) return r;
+      }
+      return a.branchName.localeCompare(b.branchName);
+    });
+  }, [allSubmissionsForMonth, searchTerm, activeFilter, sortMode]);
 
 
 
@@ -370,6 +386,15 @@ export default function DashboardPage() {
                 필터 해제
               </Button>
             )}
+            <Select value={sortMode} onValueChange={(v) => setSortMode(v as 'action' | 'name')}>
+              <SelectTrigger className="w-[150px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="action">조치 필요 우선</SelectItem>
+                <SelectItem value="name">지점명순</SelectItem>
+              </SelectContent>
+            </Select>
             <Button variant="outline" onClick={handleExportCSV}>
               <Download className="mr-2 h-4 w-4" />
               현황 CSV
