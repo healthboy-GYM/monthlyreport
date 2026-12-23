@@ -9,6 +9,7 @@ import { Loader2, Building, AlertTriangle, User, ArrowLeft, Lock, FileText } fro
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFirestore, useCollection, useDoc, useFirebaseApp } from '@/firebase';
 import { uploadFile, deleteFileFromStorage } from '@/firebase/storage';
+import { isEncryptedOfficeFile } from '@/lib/file-encryption';
 import { collection, doc, updateDoc, serverTimestamp, getDoc, query, orderBy, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useToast } from '@/hooks/use-toast';
@@ -154,6 +155,26 @@ export default function SubmitPage() {
         toast({ variant: 'destructive', title: '오류', description: '해당 월의 제출이 시작되지 않았습니다. 관리자에게 문의하세요.' });
         return;
     }
+
+    // 하드 차단: 열기 암호가 걸린 엑셀은 업로드 자체를 막는다 (암호 해제 후 재제출 유도)
+    const encryptedNames: string[] = [];
+    const uploadable: File[] = [];
+    for (const f of newFiles) {
+        if (await isEncryptedOfficeFile(f)) {
+            encryptedNames.push(f.name);
+        } else {
+            uploadable.push(f);
+        }
+    }
+    if (encryptedNames.length > 0) {
+        toast({
+            variant: 'destructive',
+            title: '🔒 암호가 걸린 파일입니다',
+            description: `${encryptedNames.join(', ')} — 엑셀에서 [파일 → 정보 → 통합문서 보호 → 암호 설정]을 해제하고 다시 올려주세요. (암호 파일은 분석이 불가합니다)`,
+        });
+    }
+    if (uploadable.length === 0) return;
+    newFiles = uploadable;
 
     // 소프트 경고: 파일명에 권장 키워드가 없으면 안내만 하고 업로드는 그대로 진행
     const unmatched = newFiles.filter((f) => !fileNameMatchesKeyword(fileType, f.name)).map((f) => f.name);

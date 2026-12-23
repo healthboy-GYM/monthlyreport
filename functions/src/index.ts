@@ -305,6 +305,22 @@ export const processSubmissionOnComplete = onDocumentUpdated(
  * 대상: 지출내역서 / 환불 리스트 / 미수금 관리 내역 / 정산표
  * 목적: 본사 담당자가 80개 지점 파일을 전수 열람하지 않고 이상 지점만 확인하게 함.
  */
+/**
+ * 열기 암호(암호화)가 걸린 Office 파일 감지 — 서버 백스톱.
+ * 정상 xlsx(PK zip)는 false, 평범한 .xls(CFB지만 암호표식 없음)도 false → 열기 암호만 true.
+ */
+function isEncryptedOfficeBuffer(buf: Buffer): boolean {
+  if (buf.length < 8) return false;
+  if (buf[0] === 0x50 && buf[1] === 0x4b) return false; // PK(zip) = 정상
+  const CFB = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  if (!buf.subarray(0, 8).equals(CFB)) return false;
+  const scan = buf.subarray(0, Math.min(buf.length, 512 * 1024));
+  return (
+    scan.includes(Buffer.from('EncryptedPackage', 'utf16le')) ||
+    scan.includes(Buffer.from('EncryptionInfo', 'utf16le'))
+  );
+}
+
 export const parseSubmittedFile = onObjectFinalized(
   {
     region: 'us-central1',
@@ -326,6 +342,38 @@ export const parseSubmittedFile = onObjectFinalized(
 
     try {
       const [fileBuffer] = await storage.bucket().file(filePath).download();
+
+      // 서버 백스톱: 암호(열기 암호) 걸린 파일이면 분석하지 않고 오류 경고로 기록
+      if (isEncryptedOfficeBuffer(fileBuffer)) {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(subDocRef);
+          if (!snap.exists) return;
+          const analysis: any = { ...(snap.data()?.analysis || {}) };
+          analysis[fileType] = {
+            encrypted: true,
+            warnings: [{
+              file: fileType,
+              type: '암호걸림',
+              message: '🔒 암호(열기 암호)가 걸린 파일입니다. 암호를 해제하고 다시 업로드해야 분석됩니다.',
+              severity: '오류',
+            }],
+            updatedAt: admin.firestore.Timestamp.now(),
+          };
+          const allWarnings: any[] = [];
+          for (const t of PARSABLE_TYPES) {
+            const w = analysis?.[t]?.warnings;
+            if (Array.isArray(w)) allWarnings.push(...w);
+          }
+          tx.update(subDocRef, {
+            analysis,
+            analysisWarnings: allWarnings,
+            analysisUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        });
+        console.warn(`암호 파일 감지, 분석 건너뜀: ${filePath}`);
+        return;
+      }
+
       const result = parseByFileType(fileType, fileBuffer);
       if (!result) return;
 
